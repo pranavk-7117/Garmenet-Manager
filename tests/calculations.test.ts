@@ -172,8 +172,8 @@ describe("Barcode & TSC TE244 2-UP Label Generation", () => {
       LABEL_PRESETS["36x25_2up"]
     );
     expect(tspl).toContain("SIZE 75 mm, 25 mm");
-    expect(tspl).toContain('BARCODE 16,74,"128"');
-    expect(tspl).toContain('BARCODE 328,74,"128"');
+    expect(tspl).toContain('BARCODE 14,30,"128"');
+    expect(tspl).toContain('BARCODE 326,30,"128"');
     expect(tspl).toContain("PRINT 1,1");
   });
 

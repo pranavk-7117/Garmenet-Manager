@@ -147,28 +147,31 @@ export function generateTspl2UpCommands(
     lines.push("CLS");
 
     pair.forEach((lbl, colIdx) => {
-      const xBase = colIdx * col2OffsetDots + 16;
-      const shop = sanitizeTsplText(lbl.shopName).slice(0, 22);
-      const title = sanitizeTsplText(lbl.productName).slice(0, 22);
-      const variant = sanitizeTsplText(`${lbl.size} / ${lbl.colour}`).slice(0, 22);
+      const xBase = colIdx * col2OffsetDots + 14;
+      const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 22;
+      const shop = sanitizeTsplText(lbl.shopName).toUpperCase().slice(0, 22);
+      const title = sanitizeTsplText(lbl.productName).toUpperCase().slice(0, 16);
+      const sizeStr = sanitizeTsplText(lbl.size).slice(0, 6);
+      const colourStr = sanitizeTsplText(lbl.colour).toUpperCase().slice(0, 14);
       const code = sanitizeTsplText(lbl.barcodeValue || lbl.sku).slice(0, 24);
-      const priceStr = sanitizeTsplText(
-        lbl.mrp > lbl.price
-          ? `Rs.${lbl.price}  MRP:${lbl.mrp}`
-          : `Rs.${lbl.price}`
-      );
+      const priceStr = sanitizeTsplText(`Rs.${lbl.price}`);
       const costCode = encodeCostPrice(lbl.costPrice);
 
-      const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 26;
-      lines.push(`TEXT ${xBase},10,"1",0,1,1,"${shop}"`);
-      lines.push(`TEXT ${xBase},30,"2",0,1,1,"${title}"`);
-      lines.push(`TEXT ${xBase},54,"1",0,1,1,"${variant}"`);
-      lines.push(`BARCODE ${xBase},74,"128",52,1,0,2,2,"${code}"`);
-      lines.push(`TEXT ${xBase},162,"2",0,1,1,"${priceStr}"`);
+      // 1. Shop Name at top
+      lines.push(`TEXT ${xBase},8,"2",0,1,1,"${shop}"`);
+      // 2. Barcode (human-readable off, we print code cleanly below) + vertical cost code on right
+      lines.push(`BARCODE ${xBase},30,"128",44,0,0,2,2,"${code}"`);
       if (costCode) {
-        // Print encoded cost price vertically (rotation 90) along the right edge
-        lines.push(`TEXT ${rightEdgeX},20,"1",90,1,1,"${costCode}"`);
+        lines.push(`TEXT ${rightEdgeX},28,"1",90,1,1,"${costCode}"`);
       }
+      // 3. Barcode number
+      lines.push(`TEXT ${xBase},80,"1",0,1,1,"${code}"`);
+      // 4. Product name (left) & Size (right)
+      lines.push(`TEXT ${xBase},100,"2",0,1,1,"${title}"`);
+      lines.push(`TEXT ${xBase + 165},100,"3",0,1,1,"${sizeStr}"`);
+      // 5. Colour (left) & Selling Price (right)
+      lines.push(`TEXT ${xBase},136,"2",0,1,1,"${colourStr}"`);
+      lines.push(`TEXT ${xBase + 150},136,"3",0,1,1,"${priceStr}"`);
     });
 
     lines.push("PRINT 1,1");

@@ -296,38 +296,46 @@ export function BarcodeLabelPrinter({
                       return (
                         <div
                           key={cIdx}
-                          className="relative flex overflow-hidden border border-dashed border-slate-300 print:border-0 pl-1.5 pr-0.5 py-1"
+                          className="flex flex-col justify-between overflow-hidden border border-dashed border-slate-300 print:border-0 px-1.5 py-0.5 leading-tight"
                           style={{
                             width: `${preset.labelWidthMm}mm`,
                             height: `${preset.labelHeightMm}mm`,
                           }}
                         >
-                          <div className="flex flex-1 min-w-0 flex-col justify-between">
-                            <div className="flex items-center justify-between text-[7px] font-bold leading-none uppercase tracking-tight">
-                              <span className="truncate">{lbl.shopName}</span>
-                              <span className="shrink-0 ml-1">{lbl.size}/{lbl.colour}</span>
-                            </div>
-                            <p className="truncate text-[8px] font-semibold leading-tight">
-                              {lbl.productName}
-                            </p>
-                            <div className="my-0.5">
+                          {/* Top: Shop Name */}
+                          <p className="truncate text-[7px] font-bold uppercase tracking-tight leading-none">
+                            {lbl.shopName}
+                          </p>
+
+                          {/* Middle: Barcode + Vertical Encoded Cost Price on Right */}
+                          <div className="flex items-center gap-0.5 my-0.5">
+                            <div className="flex-1 min-w-0">
                               <Code128Svg value={lbl.barcodeValue} />
                             </div>
-                            <div className="flex items-center justify-between text-[7px] leading-none">
-                              <span className="font-mono truncate">{lbl.barcodeValue}</span>
-                              <span className="font-bold text-[8px] shrink-0 ml-1">
+                            {costCode && (
+                              <span
+                                className="font-mono text-[6px] font-bold text-black leading-none select-none shrink-0"
+                                style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
+                              >
+                                {costCode}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Bottom: Barcode #, Product + Size, Colour, Selling Price */}
+                          <div className="text-[6.5px] leading-tight space-y-0">
+                            <p className="font-mono text-[6.5px] leading-none">{lbl.barcodeValue}</p>
+                            <div className="flex items-baseline justify-between gap-1">
+                              <span className="truncate font-semibold uppercase">{lbl.productName}</span>
+                              <span className="shrink-0 text-[9px] font-bold leading-none">{lbl.size}</span>
+                            </div>
+                            <div className="flex items-baseline justify-between gap-1">
+                              <span className="truncate uppercase text-slate-800">{lbl.colour}</span>
+                              <span className="shrink-0 text-[9.5px] font-extrabold leading-none">
                                 {formatINR(lbl.price, false)}
                               </span>
                             </div>
                           </div>
-                          {costCode && (
-                            <div
-                              className="flex items-center justify-center pl-0.5 font-mono text-[6px] font-bold text-slate-700 leading-none select-none shrink-0"
-                              style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
-                            >
-                              {costCode}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
