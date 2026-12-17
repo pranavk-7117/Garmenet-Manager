@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/components/ui/toast";
 import {
   LABEL_PRESETS,
   type LabelPresetId,
@@ -45,6 +46,8 @@ export function BarcodeLabelPrinter({
   variants: ProductVariant[];
   preselectedIds?: string[];
 }) {
+  const { toast } = useToast();
+  const [printingDirect, setPrintingDirect] = React.useState(false);
   const [presetId, setPresetId] = React.useState<LabelPresetId>("36x25_2up");
   const [search, setSearch] = React.useState("");
   const [copiesMap, setCopiesMap] = React.useState<Record<string, number>>(() => {
@@ -134,6 +137,28 @@ export function BarcodeLabelPrinter({
     URL.revokeObjectURL(url);
   }
 
+  async function printDirectToTsc() {
+    if (printableLabels.length === 0) return;
+    setPrintingDirect(true);
+    try {
+      const tspl = generateTspl2UpCommands(printableLabels, preset);
+      const res = await fetch("/api/print-labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tspl, printerName: "TSC TE244" }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Failed to send to TSC TE244");
+      }
+      toast(`Sent ${printableLabels.length} label(s) directly to TSC TE244!`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Print failed", "error");
+    } finally {
+      setPrintingDirect(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Dynamic @page size for TSC TE244 2-UP Thermal Roll */}
@@ -173,13 +198,24 @@ export function BarcodeLabelPrinter({
             disabled={printableLabels.length === 0}
             onClick={downloadTspl}
           >
-            <Download className="h-4 w-4" /> Download TSPL2 (.prn)
+            <Download className="h-4 w-4" /> Download .prn
           </Button>
           <Button
+            variant="outline"
             disabled={printableLabels.length === 0}
             onClick={() => window.print()}
           >
-            <Printer className="h-4 w-4" /> Print {printableLabels.length} Labels (USB)
+            <Printer className="h-4 w-4" /> Browser Print
+          </Button>
+          <Button
+            variant="success"
+            disabled={printableLabels.length === 0 || printingDirect}
+            onClick={printDirectToTsc}
+          >
+            <Printer className="h-4 w-4" />
+            {printingDirect
+              ? "Sending..."
+              : `Print Directly to TSC TE244 (${printableLabels.length})`}
           </Button>
         </div>
       </div>
