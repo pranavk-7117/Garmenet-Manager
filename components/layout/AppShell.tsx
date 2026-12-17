@@ -25,6 +25,8 @@ import {
   Moon,
   Sun,
   Shirt,
+  RotateCcw,
+  UserCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utilities/format";
 import { createClient } from "@/lib/supabase/client";
@@ -38,16 +40,18 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["owner", "employee", "accountant"] },
-  { href: "/sales", label: "Sales", icon: ShoppingBag, roles: ["owner", "employee", "accountant"] },
-  { href: "/purchases", label: "Purchases", icon: PackagePlus, roles: ["owner", "employee", "accountant"] },
-  { href: "/inventory", label: "Inventory", icon: Boxes, roles: ["owner", "employee", "accountant"] },
-  { href: "/customers", label: "Customers", icon: Users, roles: ["owner", "employee", "accountant"] },
-  { href: "/suppliers", label: "Suppliers", icon: Truck, roles: ["owner", "employee", "accountant"] },
-  { href: "/payments", label: "Payments & Dues", icon: IndianRupee, roles: ["owner", "employee", "accountant"] },
-  { href: "/expenses", label: "Expenses", icon: Receipt, roles: ["owner", "employee", "accountant"] },
-  { href: "/reports", label: "Reports", icon: BarChart3, roles: ["owner", "accountant"] },
-  { href: "/settings", label: "Settings", icon: Settings, roles: ["owner"] },
+  { href: "/dashboard", label: "Dashboard", labelHi: "डैशबोर्ड", icon: LayoutDashboard, roles: ["owner", "employee", "accountant"] },
+  { href: "/sales", label: "Sales", labelHi: "बिक्री", icon: ShoppingBag, roles: ["owner", "employee", "accountant"] },
+  { href: "/returns", label: "Returns & Exchanges", labelHi: "रिटर्न / एक्सचेंज", icon: RotateCcw, roles: ["owner", "employee", "accountant"] },
+  { href: "/purchases", label: "Purchases", labelHi: "खरीद", icon: PackagePlus, roles: ["owner", "employee", "accountant"] },
+  { href: "/inventory", label: "Inventory", labelHi: "स्टॉक", icon: Boxes, roles: ["owner", "employee", "accountant"] },
+  { href: "/customers", label: "Customers", labelHi: "ग्राहक", icon: Users, roles: ["owner", "employee", "accountant"] },
+  { href: "/suppliers", label: "Suppliers", labelHi: "सप्लायर", icon: Truck, roles: ["owner", "employee", "accountant"] },
+  { href: "/payments", label: "Payments & Dues", labelHi: "भुगतान / बकाया", icon: IndianRupee, roles: ["owner", "employee", "accountant"] },
+  { href: "/expenses", label: "Expenses", labelHi: "खर्च", icon: Receipt, roles: ["owner", "employee", "accountant"] },
+  { href: "/employees", label: "Employees", labelHi: "कर्मचारी", icon: UserCheck, roles: ["owner", "accountant"] },
+  { href: "/reports", label: "Reports", labelHi: "रिपोर्ट", icon: BarChart3, roles: ["owner", "accountant"] },
+  { href: "/settings", label: "Settings", labelHi: "सेटिंग्स", icon: Settings, roles: ["owner"] },
 ];
 
 const QUICK_ENTRIES = [
@@ -66,6 +70,7 @@ export function AppShell({ businessName, userName, role, children }: AppShellPro
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [newMenuOpen, setNewMenuOpen] = React.useState(false);
   const [darkMode, setDarkMode] = React.useState(false);
+  const [lang, setLang] = React.useState<"en" | "hi">("en");
   const [globalQuery, setGlobalQuery] = React.useState("");
 
   const isOnline = React.useSyncExternalStore(
@@ -169,7 +174,7 @@ export function AppShell({ businessName, userName, role, children }: AppShellPro
                 )}
               >
                 <item.icon className={cn("h-4 w-4 shrink-0", active ? "text-blue-600" : "")} />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!collapsed && <span className="truncate">{lang === "hi" ? item.labelHi : item.label}</span>}
               </Link>
             );
           })}
@@ -228,6 +233,14 @@ export function AppShell({ businessName, userName, role, children }: AppShellPro
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === "en" ? "hi" : "en"))}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              title="Switch English / Hindi"
+            >
+              {lang === "en" ? "EN / हिं" : "हिं / EN"}
+            </button>
             <button
               type="button"
               onClick={toggleDarkMode}

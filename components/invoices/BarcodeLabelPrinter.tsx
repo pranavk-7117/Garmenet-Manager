@@ -14,6 +14,7 @@ import {
   type PrintableLabelItem,
   generateTspl2UpCommands,
   getCode128Bars,
+  encodeCostPrice,
 } from "@/lib/utilities/barcode";
 import { formatINR } from "@/lib/utilities/format";
 import type { ProductVariant } from "@/types/database";
@@ -80,6 +81,7 @@ export function BarcodeLabelPrinter({
           colour: v.colour,
           price: Number(v.selling_price),
           mrp: Number(v.mrp),
+          costPrice: Number(v.purchase_price),
           shopName,
         });
       }
@@ -300,9 +302,16 @@ export function BarcodeLabelPrinter({
                         </div>
                         <div className="flex items-center justify-between text-[7px] leading-none">
                           <span className="font-mono truncate">{lbl.barcodeValue}</span>
-                          <span className="font-bold text-[8px] shrink-0 ml-1">
-                            {formatINR(lbl.price, false)}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0 ml-1">
+                            <span className="font-bold text-[8px]">
+                              {formatINR(lbl.price, false)}
+                            </span>
+                            {encodeCostPrice(lbl.costPrice) && (
+                              <span className="font-mono text-[6px] text-slate-600">
+                                {encodeCostPrice(lbl.costPrice)}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))}

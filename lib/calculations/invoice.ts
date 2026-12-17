@@ -166,3 +166,52 @@ export function calculateGrossProfit(
     marginPercent,
   };
 }
+
+/**
+ * Proportionally distributes a negotiated final bill amount across line items.
+ * Example: Nightpant ₹200 + Shirt ₹600 = ₹800 -> Final ₹500 => Nightpant ₹125, Shirt ₹375.
+ */
+export function distributeDiscountProportionally(
+  items: Array<{ quantity: number; unitPrice: number }>,
+  finalTotalAmount: number
+): Array<{
+  printedLineTotal: number;
+  finalLineTotal: number;
+  discountAmount: number;
+  effectiveUnitPrice: number;
+}> {
+  const printedPaiseList = items.map(
+    (item) => Math.max(0, Math.floor(item.quantity)) * toPaise(Math.max(0, item.unitPrice))
+  );
+  const totalPrintedPaise = printedPaiseList.reduce((s, p) => s + p, 0);
+  const targetPaise = Math.max(0, toPaise(finalTotalAmount));
+
+  if (totalPrintedPaise === 0 || items.length === 0) {
+    return items.map(() => ({
+      printedLineTotal: 0,
+      finalLineTotal: 0,
+      discountAmount: 0,
+      effectiveUnitPrice: 0,
+    }));
+  }
+
+  let allocatedPaise = 0;
+  return items.map((item, idx) => {
+    const printedPaise = printedPaiseList[idx];
+    const isLast = idx === items.length - 1;
+    const finalLinePaise = isLast
+      ? Math.max(0, targetPaise - allocatedPaise)
+      : Math.round((printedPaise * targetPaise) / totalPrintedPaise);
+
+    allocatedPaise += finalLinePaise;
+    const discountPaise = Math.max(0, printedPaise - finalLinePaise);
+    const qty = Math.max(1, Math.floor(item.quantity));
+
+    return {
+      printedLineTotal: fromPaise(printedPaise),
+      finalLineTotal: fromPaise(finalLinePaise),
+      discountAmount: fromPaise(discountPaise),
+      effectiveUnitPrice: fromPaise(Math.round(finalLinePaise / qty)),
+    };
+  });
+}

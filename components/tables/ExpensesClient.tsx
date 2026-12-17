@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Edit, Receipt } from "lucide-react";
+import { Plus, Trash2, Edit, Receipt, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,17 +14,55 @@ import { useToast } from "@/components/ui/toast";
 import { formatINR, formatDateIN, getTodayISO, getIndianFinancialYear } from "@/lib/utilities/format";
 import type { Expense, UserRole } from "@/types/database";
 
+export interface ExpenseShortcut {
+  id: string;
+  label: string;
+  category_name: string;
+  default_amount: number | null;
+  payment_method: "cash" | "upi" | "bank_transfer" | "card";
+  vendor_or_note: string | null;
+}
+
+const DEFAULT_SHORTCUTS: ExpenseShortcut[] = [
+  {
+    id: "builtin-maharashtra",
+    label: "₹1,000 Maharashtra Vendors Payment",
+    category_name: "Transportation",
+    default_amount: 1000,
+    payment_method: "cash",
+    vendor_or_note: "Maharashtra Vendors Payment",
+  },
+  {
+    id: "builtin-raju-tiffin",
+    label: "₹160 Raju Tiffin",
+    category_name: "Food and miscellaneous",
+    default_amount: 160,
+    payment_method: "cash",
+    vendor_or_note: "Raju Tiffin",
+  },
+  {
+    id: "builtin-tea",
+    label: "Employee Tea (Enter ₹)",
+    category_name: "Food and miscellaneous",
+    default_amount: null,
+    payment_method: "cash",
+    vendor_or_note: "Employee Tea",
+  },
+];
+
 export function ExpensesClient({
   businessId,
   role,
   initialExpenses,
   categories,
+  shortcuts = [],
   initialAction,
 }: {
   businessId: string;
   role: UserRole;
   initialExpenses: Expense[];
   categories: Array<{ id: string; name: string }>;
+  shortcuts?: ExpenseShortcut[];
   initialAction?: string;
 }) {
   const router = useRouter();
@@ -39,6 +77,66 @@ export function ExpensesClient({
   const [amount, setAmount] = React.useState("");
   const [paymentMethod, setPaymentMethod] = React.useState<"cash" | "upi" | "bank_transfer" | "card">("cash");
   const [description, setDescription] = React.useState("");
+
+  const [shortcutModalOpen, setShortcutModalOpen] = React.useState(false);
+  const [scLabel, setScLabel] = React.useState("");
+  const [scAmount, setScAmount] = React.useState("");
+  const [scCategory, setScCategory] = React.useState(categories[0]?.name ?? "Food and miscellaneous");
+
+  const allShortcuts = shortcuts.length > 0 ? shortcuts : DEFAULT_SHORTCUTS;
+
+  async function triggerShortcut(sc: ExpenseShortcut) {
+    let amt = sc.default_amount;
+    if (amt === null || amt <= 0) {
+      const entered = prompt(`Enter amount (₹) for "${sc.label}":`);
+      if (!entered) return;
+      amt = Number(entered);
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast("Enter a valid positive amount", "error");
+      return;
+    }
+    const supabase = createClient();
+    const matchedCat = categories.find((c) => c.name === sc.category_name);
+    const { error } = await supabase.from("expenses").insert({
+      business_id: businessId,
+      expense_date: getTodayISO(),
+      category_id: matchedCat?.id ?? null,
+      category_name: sc.category_name,
+      amount: amt,
+      payment_method: sc.payment_method,
+      description: sc.vendor_or_note || sc.label,
+    });
+    if (error) {
+      toast(error.message, "error");
+      return;
+    }
+    toast(`Recorded ${formatINR(amt, false)} — ${sc.vendor_or_note || sc.label}`);
+    router.refresh();
+  }
+
+  async function saveCustomShortcut(e: React.FormEvent) {
+    e.preventDefault();
+    if (!scLabel.trim()) return;
+    const supabase = createClient();
+    const { error } = await supabase.from("expense_shortcuts").insert({
+      business_id: businessId,
+      label: scLabel.trim(),
+      category_name: scCategory,
+      default_amount: scAmount ? Number(scAmount) : null,
+      payment_method: "cash",
+      vendor_or_note: scLabel.trim(),
+    });
+    if (error) {
+      toast(error.message, "error");
+      return;
+    }
+    toast("Shortcut saved");
+    setShortcutModalOpen(false);
+    setScLabel("");
+    setScAmount("");
+    router.refresh();
+  }
 
   const today = getTodayISO();
   const thisMonth = today.slice(0, 7);
@@ -162,6 +260,37 @@ export function ExpensesClient({
           </CardContent>
         </Card>
       </div>
+
+      {/* One-Click Recurring Expense Shortcuts */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase text-slate-500">
+              <Zap className="h-3.5 w-3.5 text-amber-500" /> One-Click Recurring Expenses
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutModalOpen(true)}
+              className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+            >
+              + Custom Shortcut
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {allShortcuts.map((sc) => (
+              <Button
+                key={sc.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => triggerShortcut(sc)}
+              >
+                {sc.label}
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="max-w-xs">
         <Select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
@@ -288,6 +417,50 @@ export function ExpensesClient({
             <Button type="submit" disabled={saving}>
               {saving ? "Saving..." : "Save Expense"}
             </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={shortcutModalOpen}
+        onClose={() => setShortcutModalOpen(false)}
+        title="Add One-Click Expense Shortcut"
+      >
+        <form onSubmit={saveCustomShortcut} className="space-y-4">
+          <div>
+            <Label required>Shortcut Label</Label>
+            <Input
+              autoFocus
+              required
+              placeholder="e.g., ₹200 Courier Charge"
+              value={scLabel}
+              onChange={(e) => setScLabel(e.target.value)}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label>Fixed Amount (₹) — leave blank to ask</Label>
+              <Input
+                type="number"
+                placeholder="Optional"
+                value={scAmount}
+                onChange={(e) => setScAmount(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label>Category</Label>
+              <Select value={scCategory} onChange={(e) => setScCategory(e.target.value)}>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.name}>{c.name}</option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setShortcutModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">Save Shortcut</Button>
           </div>
         </form>
       </Dialog>

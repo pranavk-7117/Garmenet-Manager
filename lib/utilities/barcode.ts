@@ -104,7 +104,18 @@ export interface PrintableLabelItem {
   colour: string;
   price: number;
   mrp: number;
+  costPrice?: number;
   shopName: string;
+}
+
+/**
+ * Encodes cost price for shopkeeper-only visibility on the right side of labels.
+ * Example: ₹100 -> "0110010"
+ */
+export function encodeCostPrice(costPrice: number | null | undefined): string {
+  const num = Math.max(0, Math.round(Number(costPrice ?? 0)));
+  if (num === 0) return "";
+  return `01${num}10`;
 }
 
 function sanitizeTsplText(str: string): string {
@@ -146,12 +157,16 @@ export function generateTspl2UpCommands(
           ? `Rs.${lbl.price}  MRP:${lbl.mrp}`
           : `Rs.${lbl.price}`
       );
+      const costCode = encodeCostPrice(lbl.costPrice);
 
       lines.push(`TEXT ${xBase},10,"1",0,1,1,"${shop}"`);
       lines.push(`TEXT ${xBase},30,"2",0,1,1,"${title}"`);
       lines.push(`TEXT ${xBase},54,"1",0,1,1,"${variant}"`);
       lines.push(`BARCODE ${xBase},74,"128",52,1,0,2,2,"${code}"`);
       lines.push(`TEXT ${xBase},162,"2",0,1,1,"${priceStr}"`);
+      if (costCode) {
+        lines.push(`TEXT ${xBase + 210},166,"1",0,1,1,"${costCode}"`);
+      }
     });
 
     lines.push("PRINT 1,1");

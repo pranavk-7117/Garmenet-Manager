@@ -4,6 +4,7 @@ import {
   calculateInvoiceTotals,
   calculateWeightedAverageCost,
   calculateGrossProfit,
+  distributeDiscountProportionally,
 } from "../lib/calculations/invoice";
 import {
   formatINR,
@@ -14,6 +15,7 @@ import {
   LABEL_PRESETS,
   getCode128Bars,
   generateTspl2UpCommands,
+  encodeCostPrice,
 } from "../lib/utilities/barcode";
 
 describe("Invoice & GST Calculations (Paise-safe)", () => {
@@ -173,5 +175,23 @@ describe("Barcode & TSC TE244 2-UP Label Generation", () => {
     expect(tspl).toContain('BARCODE 16,74,"128"');
     expect(tspl).toContain('BARCODE 328,74,"128"');
     expect(tspl).toContain("PRINT 1,1");
+  });
+
+  it("encodes cost price 100 as 0110010", () => {
+    expect(encodeCostPrice(100)).toBe("0110010");
+  });
+
+  it("distributes negotiated final amount proportionally across items", () => {
+    const dist = distributeDiscountProportionally(
+      [
+        { quantity: 1, unitPrice: 200 },
+        { quantity: 1, unitPrice: 600 },
+      ],
+      500
+    );
+    expect(dist[0].finalLineTotal).toBe(125);
+    expect(dist[0].discountAmount).toBe(75);
+    expect(dist[1].finalLineTotal).toBe(375);
+    expect(dist[1].discountAmount).toBe(225);
   });
 });

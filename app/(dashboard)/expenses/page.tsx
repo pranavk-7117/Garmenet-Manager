@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBusinessContext } from "@/lib/supabase/business";
-import { ExpensesClient } from "@/components/tables/ExpensesClient";
+import { ExpensesClient, type ExpenseShortcut } from "@/components/tables/ExpensesClient";
 import type { Expense } from "@/types/database";
 
 async function ExpensesLoader({
@@ -13,7 +13,7 @@ async function ExpensesLoader({
   const ctx = await getActiveBusinessContext();
   const supabase = await createClient();
 
-  const [{ data: expenses }, { data: categories }] = await Promise.all([
+  const [{ data: expenses }, { data: categories }, { data: shortcuts }] = await Promise.all([
     supabase
       .from("expenses")
       .select("*")
@@ -26,6 +26,11 @@ async function ExpensesLoader({
       .select("id, name")
       .eq("business_id", ctx.businessId)
       .order("name"),
+    supabase
+      .from("expense_shortcuts")
+      .select("id, label, category_name, default_amount, payment_method, vendor_or_note")
+      .eq("business_id", ctx.businessId)
+      .order("created_at"),
   ]);
 
   return (
@@ -34,6 +39,7 @@ async function ExpensesLoader({
       role={ctx.role}
       initialExpenses={(expenses ?? []) as Expense[]}
       categories={categories ?? []}
+      shortcuts={(shortcuts ?? []) as ExpenseShortcut[]}
       initialAction={params.action}
     />
   );
