@@ -338,29 +338,69 @@ export function ReturnsClient({
             {activeSale?.sale_items.map((item) => {
               const actualUnit =
                 item.quantity > 0 ? Number(item.line_total) / item.quantity : Number(item.unit_price);
+              const retQty = returnQtyMap[item.id] ?? 0;
               return (
-                <div key={item.id} className="flex items-center justify-between gap-3 p-3 text-sm">
-                  <div>
-                    <p className="font-medium">{item.product_name}</p>
-                    <p className="text-xs text-slate-500">
-                      {[item.size, item.colour].filter(Boolean).join(" / ")} · Bought: {item.quantity} · Paid: {formatINR(actualUnit, false)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500">Qty:</span>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={item.quantity}
-                      value={returnQtyMap[item.id] ?? 0}
+                <div
+                  key={item.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 p-3 text-sm transition-colors ${
+                    retQty > 0 ? "bg-blue-50/60" : ""
+                  }`}
+                >
+                  <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={retQty > 0}
                       onChange={(e) =>
                         setReturnQtyMap((p) => ({
                           ...p,
-                          [item.id]: Math.max(0, Math.min(item.quantity, Number(e.target.value) || 0)),
+                          [item.id]: e.target.checked ? item.quantity : 0,
                         }))
                       }
-                      className="h-8 w-16 text-center"
+                      className="mt-1 h-4 w-4 shrink-0"
                     />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{item.product_name}</p>
+                      <p className="text-xs text-slate-600">
+                        {[item.size, item.colour].filter(Boolean).join(" / ")} ·{" "}
+                        <span className="font-semibold text-slate-800">
+                          Bought: {item.quantity}
+                        </span>{" "}
+                        · Paid: {formatINR(actualUnit, false)}
+                      </p>
+                    </div>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={retQty <= 0}
+                      onClick={() =>
+                        setReturnQtyMap((p) => ({
+                          ...p,
+                          [item.id]: Math.max(0, retQty - 1),
+                        }))
+                      }
+                      className="h-8 w-8 p-0"
+                    >
+                      -
+                    </Button>
+                    <span className="w-8 text-center font-bold text-slate-900">{retQty}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={retQty >= item.quantity}
+                      onClick={() =>
+                        setReturnQtyMap((p) => ({
+                          ...p,
+                          [item.id]: Math.min(item.quantity, retQty + 1),
+                        }))
+                      }
+                      className="h-8 w-8 p-0"
+                    >
+                      +
+                    </Button>
                   </div>
                 </div>
               );
