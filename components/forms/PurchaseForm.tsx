@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Loader2 } from "lucide-react";
+import { Plus, Trash2, Loader2, ScanBarcode } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { useBarcodeScanner, playScanBeep } from "@/hooks/useBarcodeScanner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,6 +54,7 @@ export function PurchaseForm({
   const [paymentMethod, setPaymentMethod] = React.useState("credit");
   const [paidAmount, setPaidAmount] = React.useState("0");
   const [remarks, setRemarks] = React.useState("");
+  const [scanInput, setScanInput] = React.useState("");
 
   const [rows, setRows] = React.useState<PurchaseRow[]>([
     {
@@ -74,6 +76,52 @@ export function PurchaseForm({
     const s = suppliers.find((x) => x.id === id);
     if (s) setSupplierName(s.name);
   }
+
+  const handleBarcodeScan = React.useCallback(
+    (code: string) => {
+      const q = code.trim().toLowerCase();
+      if (!q) return;
+      const match = variants.find(
+        (v) => (v.barcode ?? "").toLowerCase() === q || v.sku.toLowerCase() === q
+      );
+      if (!match) {
+        playScanBeep(false);
+        toast(`No garment found for barcode/SKU "${code}"`, "error");
+        return;
+      }
+      playScanBeep(true);
+      setRows((prev) => {
+        const existingIdx = prev.findIndex((r) => r.variant_id === match.id);
+        if (existingIdx !== -1) {
+          return prev.map((r, i) =>
+            i === existingIdx ? { ...r, quantity: r.quantity + 1 } : r
+          );
+        }
+        const newRow: PurchaseRow = {
+          variant_id: match.id,
+          product_name: match.products?.name ?? "",
+          article_number: match.products?.article_number ?? "",
+          category_name: match.products?.categories?.name ?? "",
+          size: match.size,
+          colour: match.colour,
+          quantity: 1,
+          purchase_rate: Number(match.purchase_price),
+          discount_amount: 0,
+          gst_rate: settings.gst_enabled
+            ? Number(match.products?.gst_rate ?? settings.default_gst_rate)
+            : 0,
+        };
+        if (prev.length === 1 && !prev[0].variant_id && !prev[0].product_name) {
+          return [newRow];
+        }
+        return [...prev, newRow];
+      });
+      toast(`Added ${match.products?.name} (${match.size}/${match.colour})`);
+    },
+    [variants, settings.gst_enabled, settings.default_gst_rate, toast]
+  );
+
+  useBarcodeScanner({ onScan: handleBarcodeScan });
 
   function handleVariantSelect(index: number, variantId: string) {
     const v = variants.find((x) => x.id === variantId);
@@ -235,32 +283,51 @@ export function PurchaseForm({
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle>Purchased Garments</CardTitle>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              setRows((p) => [
-                ...p,
-                {
-                  variant_id: "",
-                  product_name: "",
-                  article_number: "",
-                  category_name: "",
-                  size: "",
-                  colour: "",
-                  quantity: 1,
-                  purchase_rate: 0,
-                  discount_amount: 0,
-                  gst_rate: settings.gst_enabled ? settings.default_gst_rate : 0,
-                },
-              ])
-            }
-          >
-            <Plus className="h-4 w-4" /> Add Item
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <ScanBarcode className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600" />
+              <Input
+                data-barcode-input="true"
+                placeholder="Scan barcode / SKU..."
+                value={scanInput}
+                onChange={(e) => setScanInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleBarcodeScan(scanInput);
+                    setScanInput("");
+                  }
+                }}
+                className="h-9 w-56 pl-8 text-xs"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setRows((p) => [
+                  ...p,
+                  {
+                    variant_id: "",
+                    product_name: "",
+                    article_number: "",
+                    category_name: "",
+                    size: "",
+                    colour: "",
+                    quantity: 1,
+                    purchase_rate: 0,
+                    discount_amount: 0,
+                    gst_rate: settings.gst_enabled ? settings.default_gst_rate : 0,
+                  },
+                ])
+              }
+            >
+              <Plus className="h-4 w-4" /> Add Item
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
           {rows.map((row, idx) => (

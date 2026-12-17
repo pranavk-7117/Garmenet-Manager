@@ -10,6 +10,11 @@ import {
   getIndianFinancialYear,
   buildWhatsAppShareUrl,
 } from "../lib/utilities/format";
+import {
+  LABEL_PRESETS,
+  getCode128Bars,
+  generateTspl2UpCommands,
+} from "../lib/utilities/barcode";
 
 describe("Invoice & GST Calculations (Paise-safe)", () => {
   it("calculates GST-exclusive line item accurately", () => {
@@ -128,5 +133,45 @@ describe("Indian Business Formatting", () => {
       balanceAmount: 500,
     });
     expect(url.startsWith("https://wa.me/919876543210?text=")).toBe(true);
+  });
+});
+
+describe("Barcode & TSC TE244 2-UP Label Generation", () => {
+  it("generates Code 128B bars for SKU/barcode", () => {
+    const { bars, totalWidth } = getCode128Bars("GM-1001");
+    expect(bars.length).toBeGreaterThan(10);
+    expect(totalWidth).toBeGreaterThan(50);
+  });
+
+  it("generates TSPL2 2-UP commands for Chromo 36x25mm (203 DPI)", () => {
+    const tspl = generateTspl2UpCommands(
+      [
+        {
+          barcodeValue: "GM-101",
+          sku: "GM-101",
+          productName: "Cotton Shirt",
+          size: "M",
+          colour: "White",
+          price: 799,
+          mrp: 999,
+          shopName: "Shree Garments",
+        },
+        {
+          barcodeValue: "GM-102",
+          sku: "GM-102",
+          productName: "Cotton Shirt",
+          size: "L",
+          colour: "Blue",
+          price: 799,
+          mrp: 999,
+          shopName: "Shree Garments",
+        },
+      ],
+      LABEL_PRESETS["36x25_2up"]
+    );
+    expect(tspl).toContain("SIZE 75 mm, 25 mm");
+    expect(tspl).toContain('BARCODE 16,74,"128"');
+    expect(tspl).toContain('BARCODE 328,74,"128"');
+    expect(tspl).toContain("PRINT 1,1");
   });
 });

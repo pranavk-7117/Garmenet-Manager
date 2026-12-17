@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import {
@@ -13,8 +14,10 @@ import {
   History,
   AlertTriangle,
   Package,
+  Tag,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { useBarcodeScanner, playScanBeep } from "@/hooks/useBarcodeScanner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,6 +96,14 @@ export function InventoryClient({
       created_at: string;
     }>
   >([]);
+
+  useBarcodeScanner({
+    enabled: !formOpen && !adjustVariant && !historyVariant,
+    onScan: (code) => {
+      playScanBeep(true);
+      setSearch(code);
+    },
+  });
 
   function openNewForm() {
     setEditingVariant(null);
@@ -351,6 +362,11 @@ export function InventoryClient({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/inventory/labels">
+            <Button variant="outline">
+              <Tag className="h-4 w-4" /> Print Labels (TSC TE244)
+            </Button>
+          </Link>
           <Button variant="outline" onClick={exportExcel}>
             <Download className="h-4 w-4" /> Export Excel
           </Button>
@@ -594,8 +610,16 @@ export function InventoryClient({
             <Input value={sku} onChange={(e) => setSku(e.target.value)} />
           </div>
           <div>
-            <Label>Barcode</Label>
-            <Input placeholder="Optional" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
+            <Label>Barcode (Scan with iBall WBS-650MV)</Label>
+            <Input
+              data-barcode-input="true"
+              placeholder="Scan or type barcode"
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
+            />
           </div>
           <div>
             <Label required>Size</Label>
