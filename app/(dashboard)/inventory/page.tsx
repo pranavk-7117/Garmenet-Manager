@@ -16,7 +16,7 @@ async function InventoryLoader({
   const [{ data: variants }, { data: categories }, { data: suppliers }] = await Promise.all([
     supabase
       .from("product_variants")
-      .select("*, products(id, name, article_number, hsn_code, gst_rate, categories(name))")
+      .select("*, products(id, name, article_number, category_id, hsn_code, gst_rate, categories(name))")
       .eq("business_id", ctx.businessId)
       .eq("is_archived", false)
       .order("created_at", { ascending: false }),

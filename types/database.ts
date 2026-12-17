@@ -119,6 +119,7 @@ export interface ProductVariant {
     id: string;
     name: string;
     article_number: string | null;
+    category_id?: string | null;
     hsn_code: string | null;
     gst_rate: number;
     categories?: { name: string } | null;

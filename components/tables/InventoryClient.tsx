@@ -91,6 +91,8 @@ export function InventoryClient({
 
   // Simplified Add Stock: Size Bracket + Colour-by-Colour Size Boxes
   const [sizeBracketId, setSizeBracketId] = React.useState<string>("28-46");
+  const [bracketTouched, setBracketTouched] = React.useState(false);
+  const [categoryTouched, setCategoryTouched] = React.useState(false);
   const [customSizes, setCustomSizes] = React.useState<string[]>([]);
   const [addingSize, setAddingSize] = React.useState(false);
   const [newSizeInput, setNewSizeInput] = React.useState("");
@@ -148,9 +150,47 @@ export function InventoryClient({
       .slice(0, 5);
   }, [name, editingVariant, uniquePreviousProducts]);
 
+  function inferBracketFromName(itemName: string): string | null {
+    const q = itemName.trim().toLowerCase();
+    if (!q) return null;
+    // 1. Check previous products first
+    const prev = uniquePreviousProducts.find((v) =>
+      (v.products?.name ?? "").toLowerCase().includes(q)
+    );
+    if (prev) {
+      const b = SIZE_BRACKETS.find((br) => (br.sizes as readonly string[]).includes(prev.size));
+      if (b) return b.id;
+    }
+    // 2. Keyword fallback for new items
+    if (/\b(underwear|brief|trunk|vest|baniyan|boxer|inner)\b/.test(q)) return "80-110";
+    if (/\b(t-shirt|tshirt|tee|shirt|polo|kurta|top|hoodie|jacket|sweater)\b/.test(q)) return "xs-3xl";
+    if (/\b(pant|trouser|jeans|denim|chinos|pyjama|lower|track)\b/.test(q)) return "28-46";
+    if (/\b(saree|dupatta|stole|scarf|belt|cap|socks|handkerchief)\b/.test(q)) return "free";
+    return null;
+  }
+
+  function handleItemNameChange(val: string) {
+    setName(val);
+    if (editingVariant) return;
+    if (!bracketTouched) {
+      const inferred = inferBracketFromName(val);
+      if (inferred) setSizeBracketId(inferred);
+    }
+    if (!categoryTouched && val.trim().length >= 3) {
+      const q = val.trim().toLowerCase();
+      const prev = uniquePreviousProducts.find((v) =>
+        (v.products?.name ?? "").toLowerCase().includes(q)
+      );
+      if (prev?.products?.category_id) {
+        setCategoryId(prev.products.category_id);
+      }
+    }
+  }
+
   function applySuggestion(v: ProductVariant) {
     setName(v.products?.name ?? "");
     setArticleNumber(v.products?.article_number ?? "");
+    if (v.products?.category_id) setCategoryId(v.products.category_id);
     setHsnCode(v.products?.hsn_code ?? "");
     setGstRate(String(v.products?.gst_rate ?? 0));
     setPurchasePrice(String(v.purchase_price));
@@ -233,6 +273,8 @@ export function InventoryClient({
     setSize("M");
     setColour("Black");
     setSizeBracketId("28-46");
+    setBracketTouched(false);
+    setCategoryTouched(false);
     setCustomSizes([]);
     setAddingSize(false);
     setNewSizeInput("");
@@ -767,7 +809,7 @@ export function InventoryClient({
               autoFocus
               placeholder="e.g., Formal Pant - Armani"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => handleItemNameChange(e.target.value)}
             />
             {suggestions.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -787,7 +829,13 @@ export function InventoryClient({
 
           <div>
             <Label>Category</Label>
-            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+            <Select
+              value={categoryId}
+              onChange={(e) => {
+                setCategoryTouched(true);
+                setCategoryId(e.target.value);
+              }}
+            >
               <option value="">Select Category</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -848,7 +896,10 @@ export function InventoryClient({
                     <button
                       key={b.id}
                       type="button"
-                      onClick={() => setSizeBracketId(b.id)}
+                      onClick={() => {
+                        setBracketTouched(true);
+                        setSizeBracketId(b.id);
+                      }}
                       className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                         sizeBracketId === b.id
                           ? "bg-blue-600 text-white"
