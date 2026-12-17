@@ -96,12 +96,18 @@ BEGIN
 
   -- Default Indian garment shop categories
   INSERT INTO public.categories (business_id, name, hsn_code, default_gst_rate) VALUES
-    (v_business_id, 'Menswear', '6205', 5.00),
-    (v_business_id, 'Womenswear', '6206', 5.00),
-    (v_business_id, 'Kidswear', '6209', 5.00),
-    (v_business_id, 'Ethnic Wear', '6204', 5.00),
-    (v_business_id, 'Denims & Bottoms', '6203', 5.00),
-    (v_business_id, 'Accessories', '6217', 12.00);
+    (v_business_id, 'T-Shirt', '6109', 0.00),
+    (v_business_id, 'Shirt', '6205', 0.00),
+    (v_business_id, 'Jeans', '6203', 0.00),
+    (v_business_id, 'Pant', '6203', 0.00),
+    (v_business_id, 'Vest', '6109', 0.00),
+    (v_business_id, 'Towel', '6302', 0.00),
+    (v_business_id, 'Underwear', '6107', 0.00),
+    (v_business_id, 'Kurta', '6205', 0.00),
+    (v_business_id, 'Track Pant', '6203', 0.00),
+    (v_business_id, 'Shorts', '6203', 0.00),
+    (v_business_id, 'Saree', '5407', 0.00),
+    (v_business_id, 'Accessories', '6217', 0.00);
 
   -- Default expense categories
   INSERT INTO public.expense_categories (business_id, name, is_default) VALUES

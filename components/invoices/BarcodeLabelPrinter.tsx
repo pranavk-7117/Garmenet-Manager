@@ -16,6 +16,7 @@ import {
   generateTspl2UpCommands,
   getCode128Bars,
   encodeCostPrice,
+  shortenLabelName,
 } from "@/lib/utilities/barcode";
 import { formatINR } from "@/lib/utilities/format";
 import type { ProductVariant } from "@/types/database";
@@ -50,6 +51,7 @@ export function BarcodeLabelPrinter({
   const [printingDirect, setPrintingDirect] = React.useState(false);
   const [presetId, setPresetId] = React.useState<LabelPresetId>("36x25_2up");
   const [search, setSearch] = React.useState("");
+  const [customNames, setCustomNames] = React.useState<Record<string, string>>({});
   const [copiesMap, setCopiesMap] = React.useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
     if (preselectedIds.length > 0) {
@@ -89,7 +91,7 @@ export function BarcodeLabelPrinter({
         items.push({
           barcodeValue: v.barcode || v.sku,
           sku: v.sku,
-          productName: v.products?.name ?? "Garment",
+          productName: customNames[v.id] ?? shortenLabelName(v.products?.name ?? "Garment"),
           size: v.size,
           colour: v.colour,
           price: Number(v.selling_price),
@@ -100,7 +102,7 @@ export function BarcodeLabelPrinter({
       }
     }
     return items;
-  }, [variants, copiesMap, shopName]);
+  }, [variants, copiesMap, customNames, shopName]);
 
   const rows2Up = React.useMemo(() => {
     const pairs: PrintableLabelItem[][] = [];
@@ -277,10 +279,17 @@ export function BarcodeLabelPrinter({
                 </p>
               ) : (
                 filteredVariants.map((v) => (
-                  <div key={v.id} className="flex items-center justify-between gap-3 p-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{v.products?.name}</p>
-                      <p className="text-xs text-slate-500">
+                  <div key={v.id} className="flex items-center justify-between gap-2 p-3 text-sm">
+                    <div className="min-w-0 flex-1">
+                      <Input
+                        value={customNames[v.id] ?? shortenLabelName(v.products?.name ?? "Garment")}
+                        onChange={(e) =>
+                          setCustomNames((p) => ({ ...p, [v.id]: e.target.value.slice(0, 20) }))
+                        }
+                        title="Label name (auto-shortened — edit if needed)"
+                        className="h-7 text-xs font-semibold mb-1"
+                      />
+                      <p className="text-xs text-slate-500 truncate">
                         {v.barcode || v.sku} · {v.size}/{v.colour} · {formatINR(v.selling_price, false)} (Stock: {v.available_qty})
                       </p>
                     </div>

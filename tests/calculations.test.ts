@@ -16,6 +16,7 @@ import {
   getCode128Bars,
   generateTspl2UpCommands,
   encodeCostPrice,
+  shortenLabelName,
 } from "../lib/utilities/barcode";
 
 describe("Invoice & GST Calculations (Paise-safe)", () => {
@@ -179,6 +180,12 @@ describe("Barcode & TSC TE244 2-UP Label Generation", () => {
 
   it("encodes cost price 100 as 0110010", () => {
     expect(encodeCostPrice(100)).toBe("0110010");
+  });
+
+  it("shortens long garment names for 36mm/38mm thermal labels", () => {
+    const short = shortenLabelName("T SHIRT COLLAR COTTON HALF PRINT");
+    expect(short).toBe("TSHIRT COL CTN HF");
+    expect(short.length).toBeLessThanOrEqual(17);
   });
 
   it("distributes negotiated final amount proportionally across items", () => {

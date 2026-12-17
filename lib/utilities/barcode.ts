@@ -123,6 +123,34 @@ function sanitizeTsplText(str: string): string {
 }
 
 /**
+ * Shortens long garment names to fit cleanly on 36mm/38mm thermal labels.
+ * Example: "T SHIRT COLLAR COTTON HALF PRINT" -> "TSHIRT COL CTN HF"
+ */
+export function shortenLabelName(name: string, maxLen = 17): string {
+  let s = sanitizeTsplText(name).toUpperCase();
+  const replacements: Array<[RegExp, string]> = [
+    [/\bT[\s-]*SHIRT\b/g, "TSHIRT"],
+    [/\bCOTTON\b/g, "CTN"],
+    [/\bCOLLAR\b/g, "COL"],
+    [/\bHALF\s+SLEEVE\b/g, "HF"],
+    [/\bHALF\b/g, "HF"],
+    [/\bFULL\s+SLEEVE\b/g, "FL"],
+    [/\bFULL\b/g, "FL"],
+    [/\bPRINTED\b/g, "PRT"],
+    [/\bPRINT\b/g, "PRT"],
+    [/\bFORMAL\b/g, "FRM"],
+    [/\bUNDERWEAR\b/g, "U/W"],
+    [/\bREGULAR\b/g, "REG"],
+    [/\bSTRETCH\b/g, "STR"],
+  ];
+  for (const [re, rep] of replacements) {
+    s = s.replace(re, rep);
+  }
+  s = s.replace(/\s+/g, " ").trim();
+  return s.slice(0, maxLen).trim();
+}
+
+/**
  * Generates raw TSPL2 commands for the TSC TE244 (203 DPI = 8 dots/mm)
  * printing 2-UP labels (left + right per row).
  */
@@ -150,7 +178,7 @@ export function generateTspl2UpCommands(
       const xBase = colIdx * col2OffsetDots + 14;
       const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 22;
       const shop = sanitizeTsplText(lbl.shopName).toUpperCase().slice(0, 22);
-      const title = sanitizeTsplText(lbl.productName).toUpperCase().slice(0, 16);
+      const title = shortenLabelName(lbl.productName, 17);
       const sizeStr = sanitizeTsplText(lbl.size).slice(0, 6);
       const colourStr = sanitizeTsplText(lbl.colour).toUpperCase().slice(0, 14);
       const code = sanitizeTsplText(lbl.barcodeValue || lbl.sku).slice(0, 24);

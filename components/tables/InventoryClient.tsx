@@ -183,6 +183,27 @@ export function InventoryClient({
       );
       if (prev?.products?.category_id) {
         setCategoryId(prev.products.category_id);
+      } else {
+        const keywordToCategory: Array<[RegExp, string]> = [
+          [/\b(t[\s-]*shirt|tshirt|tee)\b/, "t-shirt"],
+          [/\bshirt\b/, "shirt"],
+          [/\bjeans\b/, "jeans"],
+          [/\btrack\b/, "track pant"],
+          [/\b(pant|trouser|chinos)\b/, "pant"],
+          [/\b(vest|baniyan)\b/, "vest"],
+          [/\btowel\b/, "towel"],
+          [/\b(underwear|brief|trunk)\b/, "underwear"],
+          [/\bkurta\b/, "kurta"],
+          [/\bshorts\b/, "shorts"],
+          [/\bsaree\b/, "saree"],
+        ];
+        for (const [re, targetName] of keywordToCategory) {
+          if (re.test(q)) {
+            const cat = categories.find((c) => c.name.toLowerCase() === targetName);
+            if (cat) setCategoryId(cat.id);
+            break;
+          }
+        }
       }
     }
   }
@@ -828,7 +849,33 @@ export function InventoryClient({
           </div>
 
           <div>
-            <Label>Category</Label>
+            <div className="flex items-center justify-between mb-1">
+              <Label className="mb-0">Category</Label>
+              <button
+                type="button"
+                onClick={async () => {
+                  const catName = prompt("Enter new category name (e.g., Blazer, Socks):");
+                  if (!catName || !catName.trim()) return;
+                  const supabase = createClient();
+                  const { data, error } = await supabase
+                    .from("categories")
+                    .insert({ business_id: businessId, name: catName.trim() })
+                    .select("id")
+                    .single();
+                  if (error) {
+                    toast(error.message, "error");
+                    return;
+                  }
+                  setCategoryId(data.id);
+                  setCategoryTouched(true);
+                  toast(`Category "${catName.trim()}" added`);
+                  router.refresh();
+                }}
+                className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+              >
+                + Add Category
+              </button>
+            </div>
             <Select
               value={categoryId}
               onChange={(e) => {
