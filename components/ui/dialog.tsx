@@ -10,7 +10,7 @@ interface DialogProps {
   title: string;
   description?: string;
   children: React.ReactNode;
-  variant?: "modal" | "drawer";
+  variant?: "modal" | "drawer" | "fullscreen";
   maxWidth?: string;
 }
 
@@ -65,12 +65,19 @@ export function Dialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]">
+    <div
+      className={cn(
+        "fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px]",
+        variant === "fullscreen" ? "p-0" : "p-4"
+      )}
+    >
       <div className="fixed inset-0" onClick={onClose} />
       <div
         className={cn(
-          "relative z-10 flex max-h-[90vh] w-full flex-col rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900",
-          maxWidth
+          "relative z-10 flex w-full flex-col bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900",
+          variant === "fullscreen"
+            ? "h-screen w-screen max-w-none rounded-none border-0"
+            : cn("max-h-[90vh] rounded-xl border border-slate-200", maxWidth)
         )}
       >
         <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">

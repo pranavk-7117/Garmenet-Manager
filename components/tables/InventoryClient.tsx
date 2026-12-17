@@ -40,9 +40,9 @@ interface InventoryClientProps {
 }
 
 const SIZE_BRACKETS = [
-  { id: "pants", label: "Pants (28–38)", sizes: ["28", "30", "32", "34", "36", "38"] },
-  { id: "tops", label: "T-Shirts / Shirts (XS–3XL)", sizes: ["XS", "S", "M", "L", "XL", "2XL", "3XL"] },
-  { id: "innerwear", label: "Underwear (80–110)", sizes: ["80", "85", "90", "95", "100", "105", "110"] },
+  { id: "28-46", label: "28–46", sizes: ["28", "30", "32", "34", "36", "38", "40", "42", "44", "46"] },
+  { id: "xs-3xl", label: "XS–3XL", sizes: ["XS", "S", "M", "L", "XL", "2XL", "3XL"] },
+  { id: "80-110", label: "80–110", sizes: ["80", "85", "90", "95", "100", "105", "110"] },
   { id: "free", label: "Free Size", sizes: ["Free Size"] },
   { id: "na", label: "NA", sizes: ["NA"] },
 ] as const;
@@ -90,15 +90,32 @@ export function InventoryClient({
   const [description, setDescription] = React.useState("");
 
   // Simplified Add Stock: Size Bracket + Colour-by-Colour Size Boxes
-  const [sizeBracketId, setSizeBracketId] = React.useState<string>("pants");
+  const [sizeBracketId, setSizeBracketId] = React.useState<string>("28-46");
+  const [customSizes, setCustomSizes] = React.useState<string[]>([]);
+  const [addingSize, setAddingSize] = React.useState(false);
+  const [newSizeInput, setNewSizeInput] = React.useState("");
   const [addedColours, setAddedColours] = React.useState<string[]>(["Black"]);
   const [customColourInput, setCustomColourInput] = React.useState("");
   const [matrixQty, setMatrixQty] = React.useState<Record<string, number>>({});
 
-  const activeBracketSizes = React.useMemo(
-    () => SIZE_BRACKETS.find((b) => b.id === sizeBracketId)?.sizes ?? ["NA"],
-    [sizeBracketId]
-  );
+  const activeBracketSizes = React.useMemo(() => {
+    const base = SIZE_BRACKETS.find((b) => b.id === sizeBracketId)?.sizes ?? ["NA"];
+    const merged: string[] = [...base];
+    for (const cs of customSizes) {
+      if (!merged.includes(cs)) merged.push(cs);
+    }
+    return merged;
+  }, [sizeBracketId, customSizes]);
+
+  function handleAddCustomSize() {
+    const clean = newSizeInput.trim().toUpperCase();
+    if (!clean) return;
+    if (!activeBracketSizes.includes(clean)) {
+      setCustomSizes((prev) => [...prev, clean]);
+    }
+    setNewSizeInput("");
+    setAddingSize(false);
+  }
 
   function addColourRow(col: string) {
     const clean = col.trim();
@@ -215,7 +232,10 @@ export function InventoryClient({
     setBarcode("");
     setSize("M");
     setColour("Black");
-    setSizeBracketId("pants");
+    setSizeBracketId("28-46");
+    setCustomSizes([]);
+    setAddingSize(false);
+    setNewSizeInput("");
     setAddedColours(["Black"]);
     setMatrixQty({});
     setPurchasePrice("");
@@ -737,6 +757,7 @@ export function InventoryClient({
         open={formOpen}
         onClose={() => setFormOpen(false)}
         title={editingVariant ? "Edit Product Variant" : "Add Stock"}
+        variant={editingVariant ? "modal" : "fullscreen"}
         maxWidth="max-w-3xl"
       >
         <div className="grid gap-4 sm:grid-cols-2">
@@ -909,7 +930,7 @@ export function InventoryClient({
                           </button>
                         )}
                       </div>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
                         {activeBracketSizes.map((sz) => {
                           const key = `${col}__${sz}`;
                           return (
@@ -933,6 +954,40 @@ export function InventoryClient({
                             </div>
                           );
                         })}
+                        {addingSize ? (
+                          <div className="flex items-center gap-1">
+                            <Input
+                              autoFocus
+                              placeholder="Size"
+                              value={newSizeInput}
+                              onChange={(e) => setNewSizeInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleAddCustomSize();
+                                }
+                              }}
+                              className="h-9 w-16 text-center text-xs"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={handleAddCustomSize}
+                              className="h-9"
+                            >
+                              Add
+                            </Button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAddingSize(true)}
+                            title="Add custom size"
+                            className="flex h-9 w-10 items-center justify-center rounded-lg border border-dashed border-slate-300 text-base font-bold text-slate-600 hover:border-blue-600 hover:text-blue-600 cursor-pointer"
+                          >
+                            +
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
