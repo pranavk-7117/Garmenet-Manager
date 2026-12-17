@@ -73,6 +73,12 @@ export function AppShell({ businessId, businessName, userName, role, children }:
   const [lang, setLang] = React.useState<"en" | "hi">("en");
   const [globalQuery, setGlobalQuery] = React.useState("");
 
+  React.useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
   const isOnline = React.useSyncExternalStore(
     (cb) => {
       window.addEventListener("online", cb);
@@ -203,7 +209,7 @@ export function AppShell({ businessId, businessName, userName, role, children }:
         {!isOnline && (
           <div className="no-print flex items-center justify-center gap-2 bg-amber-500 px-4 py-1.5 text-xs font-medium text-white">
             <WifiOff className="h-3.5 w-3.5" />
-            You are offline. Changes will not be saved to the cloud until internet is restored.
+            You are offline. Fast Billing continues working locally — bills will auto-sync when internet returns.
           </div>
         )}
 

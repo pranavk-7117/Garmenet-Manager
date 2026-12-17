@@ -13,9 +13,20 @@ import {
   AlertTriangle,
   Eye,
   Ban,
+  CloudOff,
+  RefreshCw,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useBarcodeScanner, playScanBeep } from "@/hooks/useBarcodeScanner";
+import {
+  cacheVariantsOffline,
+  getCachedVariantsOffline,
+  getOfflineBills,
+  saveOfflineBill,
+  removeOfflineBill,
+  isNetworkError,
+  type OfflineSalePayload,
+} from "@/lib/utilities/offlineQueue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -88,11 +99,89 @@ export function FastPosClient({
   // Bill detail modal in History
   const [viewingBill, setViewingBill] = React.useState<BillHistoryRow | null>(null);
 
+  // Offline queue & cached variants
+  const [offlineBills, setOfflineBills] = React.useState<OfflineSalePayload[]>(() =>
+    getOfflineBills(businessId)
+  );
+  const [syncing, setSyncing] = React.useState(false);
+  const syncingRef = React.useRef(false);
+
+  const activeVariants = React.useMemo(() => {
+    if (variants.length > 0) return variants;
+    return getCachedVariantsOffline(businessId);
+  }, [variants, businessId]);
+
+  React.useEffect(() => {
+    if (variants.length > 0) {
+      cacheVariantsOffline(businessId, variants);
+    }
+  }, [businessId, variants]);
+
+  const syncPendingBills = React.useCallback(async () => {
+    if (syncingRef.current) return;
+    const queued = getOfflineBills(businessId);
+    if (queued.length === 0 || !navigator.onLine) return;
+
+    syncingRef.current = true;
+    setSyncing(true);
+    let syncedCount = 0;
+
+    try {
+      const supabase = createClient();
+      for (const bill of [...queued].reverse()) {
+        const { error } = await supabase.rpc("create_sale_tx", {
+          p_business_id: bill.businessId,
+          p_sale_date: bill.saleDate,
+          p_sale_type: "retail",
+          p_customer_id: null,
+          p_customer_name: "Walk-in Customer",
+          p_customer_mobile: null,
+          p_discount_amount: 0,
+          p_paid_amount: bill.paidAmount,
+          p_payment_method: bill.paymentMethod,
+          p_due_date: null,
+          p_remarks: `Synced offline bill (${bill.localId})`,
+          p_items: bill.items,
+        });
+        if (error) {
+          if (isNetworkError(error)) break;
+          toast(`Sync failed for ${bill.localId}: ${error.message}`, "error");
+          break;
+        }
+        removeOfflineBill(businessId, bill.localId);
+        syncedCount++;
+      }
+      setOfflineBills(getOfflineBills(businessId));
+      if (syncedCount > 0) {
+        toast(`Synced ${syncedCount} offline bill(s) to cloud!`);
+        router.refresh();
+      }
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [businessId, router, toast]);
+
+  React.useEffect(() => {
+    const onOnline = () => {
+      syncPendingBills();
+    };
+    window.addEventListener("online", onOnline);
+    const timer =
+      navigator.onLine && getOfflineBills(businessId).length > 0
+        ? window.setTimeout(syncPendingBills, 100)
+        : undefined;
+    return () => {
+      window.removeEventListener("online", onOnline);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [businessId, syncPendingBills]);
+
   const handleBarcodeScan = React.useCallback(
     (code: string) => {
       const q = code.trim().toLowerCase();
       if (!q) return;
-      const match = variants.find(
+      const match = activeVariants.find(
         (v) => (v.barcode ?? "").toLowerCase() === q || v.sku.toLowerCase() === q
       );
       if (!match) {
@@ -126,7 +215,7 @@ export function FastPosClient({
       });
       toast(`Added ${match.products?.name} (${match.size}/${match.colour})`);
     },
-    [variants, toast]
+    [activeVariants, toast]
   );
 
   useBarcodeScanner({
@@ -170,27 +259,53 @@ export function FastPosClient({
     );
 
     setSaving(true);
-    try {
-      const supabase = createClient();
-      const itemsPayload = cart.map((item, idx) => ({
-        variant_id: item.variant_id,
-        product_name: item.product_name,
-        article_number: item.article_number || null,
-        category_name: item.category_name || null,
-        size: item.size || null,
-        colour: item.colour || null,
-        hsn_code: null,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-        discount_amount: distributed[idx].discountAmount,
-        gst_rate: 0,
-        gst_amount: 0,
-        line_total: distributed[idx].finalLineTotal,
-      }));
+    const itemsPayload = cart.map((item, idx) => ({
+      variant_id: item.variant_id,
+      product_name: item.product_name,
+      article_number: item.article_number || null,
+      category_name: item.category_name || null,
+      size: item.size || null,
+      colour: item.colour || null,
+      hsn_code: null as null,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+      discount_amount: distributed[idx].discountAmount,
+      gst_rate: 0,
+      gst_amount: 0,
+      line_total: distributed[idx].finalLineTotal,
+    }));
+    const today = getTodayISO();
 
+    const queueOffline = () => {
+      const localId = `OFF-${Date.now().toString().slice(-5)}`;
+      const next = saveOfflineBill(businessId, {
+        localId,
+        businessId,
+        saleDate: today,
+        paidAmount: finalAmt,
+        paymentMethod: payMethod,
+        createdAt: new Date().toISOString(),
+        items: itemsPayload,
+      });
+      setOfflineBills(next);
+      playScanBeep(true);
+      toast(`Saved offline (${localId}) — will sync when online`, "info");
+      setCheckoutOpen(false);
+      setCart([]);
+      setScanInput("");
+      setTimeout(() => scanRef.current?.focus(), 60);
+    };
+
+    try {
+      if (!navigator.onLine) {
+        queueOffline();
+        return;
+      }
+
+      const supabase = createClient();
       const { error } = await supabase.rpc("create_sale_tx", {
         p_business_id: businessId,
-        p_sale_date: getTodayISO(),
+        p_sale_date: today,
         p_sale_type: "retail",
         p_customer_id: null,
         p_customer_name: "Walk-in Customer",
@@ -203,7 +318,13 @@ export function FastPosClient({
         p_items: itemsPayload,
       });
 
-      if (error) throw error;
+      if (error) {
+        if (isNetworkError(error)) {
+          queueOffline();
+          return;
+        }
+        throw error;
+      }
       playScanBeep(true);
       toast(`Bill saved (${payMethod.toUpperCase()}) — ${formatINR(finalAmt, false)}`);
       setCheckoutOpen(false);
@@ -212,7 +333,11 @@ export function FastPosClient({
       router.refresh();
       setTimeout(() => scanRef.current?.focus(), 60);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to save bill", "error");
+      if (isNetworkError(err)) {
+        queueOffline();
+      } else {
+        toast(err instanceof Error ? err.message : "Failed to save bill", "error");
+      }
     } finally {
       setSaving(false);
     }
@@ -274,6 +399,22 @@ export function FastPosClient({
         </div>
       </div>
 
+      {/* Pending Offline Bills Banner */}
+      {offlineBills.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="flex items-center gap-2 font-medium">
+            <CloudOff className="h-4 w-4 text-amber-600" />
+            <span>
+              {offlineBills.length} offline bill(s) saved locally and waiting to sync.
+            </span>
+          </div>
+          <Button size="sm" variant="outline" onClick={syncPendingBills} disabled={syncing}>
+            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+            {syncing ? "Syncing..." : "Sync Now"}
+          </Button>
+        </div>
+      )}
+
       {tab === "pos" ? (
         <div className="space-y-4">
           {/* Scan Box */}
@@ -311,7 +452,7 @@ export function FastPosClient({
                   className="h-12 rounded-lg border border-slate-300 bg-white px-3 text-sm sm:w-64"
                 >
                   <option value="">+ Pick product manually...</option>
-                  {variants.map((v) => (
+                  {activeVariants.map((v) => (
                     <option key={v.id} value={v.barcode || v.sku}>
                       {v.products?.name} ({v.size}/{v.colour}) · {formatINR(v.selling_price, false)}
                     </option>
@@ -450,12 +591,34 @@ export function FastPosClient({
           </div>
 
           <Card className="overflow-hidden">
-            {initialBills.length === 0 ? (
+            {offlineBills.length === 0 && initialBills.length === 0 ? (
               <p className="py-10 text-center text-sm text-slate-500">
                 No bills recorded on {formatDateIN(selectedDate)}.
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
+                {offlineBills.map((ob) => (
+                  <div
+                    key={ob.localId}
+                    className="flex items-center justify-between bg-amber-50/50 px-4 py-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-amber-700">
+                          {ob.localId}
+                        </span>
+                        <Badge variant="warning">Pending Sync</Badge>
+                        <Badge variant={ob.paymentMethod === "upi" ? "info" : "success"}>
+                          {ob.paymentMethod.toUpperCase()}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {ob.items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")}
+                      </p>
+                    </div>
+                    <span className="font-bold">{formatINR(ob.paidAmount, false)}</span>
+                  </div>
+                ))}
                 {initialBills.map((bill) => (
                   <div
                     key={bill.id}
