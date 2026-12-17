@@ -126,7 +126,7 @@ function sanitizeTsplText(str: string): string {
  * Shortens long garment names to fit cleanly on 36mm/38mm thermal labels.
  * Example: "T SHIRT COLLAR COTTON HALF PRINT" -> "TSHIRT COL CTN HF"
  */
-export function shortenLabelName(name: string, maxLen = 17): string {
+export function shortenLabelName(name: string, maxLen = 13): string {
   let s = sanitizeTsplText(name).toUpperCase();
   const replacements: Array<[RegExp, string]> = [
     [/\bT[\s-]*SHIRT\b/g, "TSHIRT"],
@@ -191,30 +191,30 @@ export function generateTspl2UpCommands(
 
     pair.forEach((lbl, colIdx) => {
       const xBase = colIdx * col2OffsetDots + 14;
-      const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 22;
-      const shop = shortenShopName(lbl.shopName, 18);
-      const title = shortenLabelName(lbl.productName, 17);
+      const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 28;
+      const shop = shortenShopName(lbl.shopName, 16);
+      const title = shortenLabelName(lbl.productName, 13);
       const sizeStr = sanitizeTsplText(lbl.size).slice(0, 6);
-      const colourStr = sanitizeTsplText(lbl.colour).toUpperCase().slice(0, 14);
-      const code = sanitizeTsplText(lbl.barcodeValue || lbl.sku).slice(0, 24);
+      const colourStr = sanitizeTsplText(lbl.colour).toUpperCase().slice(0, 12);
+      const code = sanitizeTsplText(lbl.barcodeValue || lbl.sku).slice(0, 22);
       const priceStr = sanitizeTsplText(`Rs.${lbl.price}`);
       const costCode = encodeCostPrice(lbl.costPrice);
 
       // 1. Shop Name at top
       lines.push(`TEXT ${xBase},8,"2",0,1,1,"${shop}"`);
-      // 2. Barcode (human-readable off, we print code cleanly below) + vertical cost code on right
+      // 2. Barcode (narrow 2, height 44) + vertical cost code on right
       lines.push(`BARCODE ${xBase},30,"128",44,0,0,2,2,"${code}"`);
       if (costCode) {
         lines.push(`TEXT ${rightEdgeX},28,"1",90,1,1,"${costCode}"`);
       }
       // 3. Barcode number
       lines.push(`TEXT ${xBase},80,"1",0,1,1,"${code}"`);
-      // 4. Product name (left) & Size (right)
+      // 4. Short Product name (max 13 chars = 156 dots) & Size (at +182 dots, zero overlap)
       lines.push(`TEXT ${xBase},100,"2",0,1,1,"${title}"`);
-      lines.push(`TEXT ${xBase + 165},100,"3",0,1,1,"${sizeStr}"`);
+      lines.push(`TEXT ${xBase + 182},100,"3",0,1,1,"${sizeStr}"`);
       // 5. Colour (left) & Selling Price (right)
       lines.push(`TEXT ${xBase},136,"2",0,1,1,"${colourStr}"`);
-      lines.push(`TEXT ${xBase + 150},136,"3",0,1,1,"${priceStr}"`);
+      lines.push(`TEXT ${xBase + 158},136,"3",0,1,1,"${priceStr}"`);
     });
 
     lines.push("PRINT 1,1");

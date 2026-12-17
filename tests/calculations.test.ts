@@ -185,8 +185,8 @@ describe("Barcode & TSC TE244 2-UP Label Generation", () => {
 
   it("shortens long garment names for 36mm/38mm thermal labels", () => {
     const short = shortenLabelName("T SHIRT COLLAR COTTON HALF PRINT");
-    expect(short).toBe("TSHIRT COL CTN HF");
-    expect(short.length).toBeLessThanOrEqual(17);
+    expect(short).toBe("TSHIRT COL CT");
+    expect(short.length).toBeLessThanOrEqual(13);
   });
 
   it("shortens Sanjay Department Store to SANJAY DS", () => {
