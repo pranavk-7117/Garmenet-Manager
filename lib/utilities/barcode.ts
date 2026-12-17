@@ -159,13 +159,15 @@ export function generateTspl2UpCommands(
       );
       const costCode = encodeCostPrice(lbl.costPrice);
 
+      const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 26;
       lines.push(`TEXT ${xBase},10,"1",0,1,1,"${shop}"`);
       lines.push(`TEXT ${xBase},30,"2",0,1,1,"${title}"`);
       lines.push(`TEXT ${xBase},54,"1",0,1,1,"${variant}"`);
       lines.push(`BARCODE ${xBase},74,"128",52,1,0,2,2,"${code}"`);
       lines.push(`TEXT ${xBase},162,"2",0,1,1,"${priceStr}"`);
       if (costCode) {
-        lines.push(`TEXT ${xBase + 210},166,"1",0,1,1,"${costCode}"`);
+        // Print encoded cost price vertically (rotation 90) along the right edge
+        lines.push(`TEXT ${rightEdgeX},20,"1",90,1,1,"${costCode}"`);
       }
     });
 
