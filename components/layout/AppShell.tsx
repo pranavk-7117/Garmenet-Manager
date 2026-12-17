@@ -30,9 +30,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utilities/format";
 import { createClient } from "@/lib/supabase/client";
+import { ShopAssistant } from "@/components/layout/ShopAssistant";
 import type { UserRole } from "@/types/database";
 
 interface AppShellProps {
+  businessId: string;
   businessName: string;
   userName: string;
   role: UserRole;
@@ -63,7 +65,7 @@ const QUICK_ENTRIES = [
   { label: "Add Expense", href: "/expenses?action=new" },
 ];
 
-export function AppShell({ businessName, userName, role, children }: AppShellProps) {
+export function AppShell({ businessId, businessName, userName, role, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = React.useState(false);
@@ -282,6 +284,8 @@ export function AppShell({ businessName, userName, role, children }: AppShellPro
         </header>
 
         <main className="flex-1 p-4 pb-20 sm:p-6 lg:pb-8">{children}</main>
+
+        <ShopAssistant businessId={businessId} role={role} />
 
         {/* Mobile Bottom Quick Bar */}
         <nav className="no-print fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white py-2 dark:border-slate-800 dark:bg-slate-900 lg:hidden">

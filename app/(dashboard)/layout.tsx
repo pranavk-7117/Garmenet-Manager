@@ -5,7 +5,7 @@ import { AppShell } from "@/components/layout/AppShell";
 async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   const ctx = await getActiveBusinessContext();
   return (
-    <AppShell businessName={ctx.business.name} userName={ctx.fullName} role={ctx.role}>
+    <AppShell businessId={ctx.businessId} businessName={ctx.business.name} userName={ctx.fullName} role={ctx.role}>
       {children}
     </AppShell>
   );

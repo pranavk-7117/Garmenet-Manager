@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { RotateCcw, Calendar } from "lucide-react";
+import { RotateCcw, Calendar, ScanBarcode, ArrowLeftRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { playScanBeep } from "@/hooks/useBarcodeScanner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,7 +12,8 @@ import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { formatINR, formatDateIN } from "@/lib/utilities/format";
+import { formatINR, formatDateIN, getTodayISO } from "@/lib/utilities/format";
+import type { ProductVariant } from "@/types/database";
 
 interface SaleItemRow {
   id: string;
@@ -38,12 +40,15 @@ interface SaleWithItems {
 
 export function ReturnsClient({
   businessId,
-  selectedDate,
+  fromDate,
+  toDate,
   sales,
   recentReturns,
+  variants,
 }: {
   businessId: string;
-  selectedDate: string;
+  fromDate: string;
+  toDate: string;
   sales: SaleWithItems[];
   recentReturns: Array<{
     id: string;
@@ -53,19 +58,27 @@ export function ReturnsClient({
     refund_method: string;
     reason: string | null;
   }>;
+  variants: ProductVariant[];
 }) {
   const router = useRouter();
   const { toast } = useToast();
-  const [date, setDate] = React.useState(selectedDate);
+  const [from, setFrom] = React.useState(fromDate);
+  const [to, setTo] = React.useState(toDate);
   const [activeSale, setActiveSale] = React.useState<SaleWithItems | null>(null);
   const [returnQtyMap, setReturnQtyMap] = React.useState<Record<string, number>>({});
-  const [refundMethod, setRefundMethod] = React.useState("cash");
+  const [mode, setMode] = React.useState<"refund" | "exchange">("refund");
+  const [refundMethod, setRefundMethod] = React.useState<"cash" | "upi">("cash");
   const [reason, setReason] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
-  function changeDate(newDate: string) {
-    setDate(newDate);
-    router.push(`/returns?date=${newDate}`);
+  // Exchange state
+  const [exScan, setExScan] = React.useState("");
+  const [exVariant, setExVariant] = React.useState<ProductVariant | null>(null);
+  const [exFinalPrice, setExFinalPrice] = React.useState("");
+
+  function applyRange(e: React.FormEvent) {
+    e.preventDefault();
+    router.push(`/returns?from=${from}&to=${to}`);
   }
 
   function openBillForReturn(sale: SaleWithItems) {
@@ -75,11 +88,32 @@ export function ReturnsClient({
       init[i.id] = 0;
     });
     setReturnQtyMap(init);
+    setMode("refund");
     setRefundMethod(sale.payment_method === "upi" ? "upi" : "cash");
     setReason("");
+    setExScan("");
+    setExVariant(null);
+    setExFinalPrice("");
   }
 
-  const totalRefund = React.useMemo(() => {
+  function handleExchangeScan(code: string) {
+    const q = code.trim().toLowerCase();
+    if (!q) return;
+    const match = variants.find(
+      (v) => (v.barcode ?? "").toLowerCase() === q || v.sku.toLowerCase() === q
+    );
+    if (!match) {
+      playScanBeep(false);
+      toast(`No garment found for "${code}"`, "error");
+      return;
+    }
+    playScanBeep(true);
+    setExVariant(match);
+    setExFinalPrice(String(Number(match.selling_price)));
+    setExScan("");
+  }
+
+  const totalReturnValue = React.useMemo(() => {
     if (!activeSale) return 0;
     return activeSale.sale_items.reduce((sum, item) => {
       const q = returnQtyMap[item.id] ?? 0;
@@ -88,7 +122,9 @@ export function ReturnsClient({
     }, 0);
   }, [activeSale, returnQtyMap]);
 
-  async function submitReturn(e: React.FormEvent) {
+  const exchangeDiff = (Number(exFinalPrice) || 0) - totalReturnValue;
+
+  async function submitReturnOrExchange(e: React.FormEvent) {
     e.preventDefault();
     if (!activeSale) return;
     const itemsToReturn = activeSale.sale_items
@@ -112,24 +148,69 @@ export function ReturnsClient({
       return;
     }
 
+    if (mode === "exchange" && !exVariant) {
+      toast("Scan or select the new garment for exchange", "error");
+      return;
+    }
+
     setSaving(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.rpc("create_sales_return_tx", {
+      const today = getTodayISO();
+
+      // 1. Record the return and restore returned stock
+      const { error: retErr } = await supabase.rpc("create_sales_return_tx", {
         p_business_id: businessId,
         p_sale_id: activeSale.id,
         p_customer_id: activeSale.customer_id,
-        p_return_date: date,
-        p_refund_method: refundMethod,
-        p_reason: reason.trim() || "Customer return",
+        p_return_date: today,
+        p_refund_method: mode === "exchange" ? "credit_note" : refundMethod,
+        p_reason: reason.trim() || (mode === "exchange" ? "Exchange" : "Customer return"),
         p_items: itemsToReturn,
       });
-      if (error) throw error;
-      toast("Return processed & stock restored!");
+      if (retErr) throw retErr;
+
+      // 2. If exchange, record the new garment sale and deduct its stock
+      if (mode === "exchange" && exVariant) {
+        const newPrice = Math.max(0, Number(exFinalPrice) || 0);
+        const { error: saleErr } = await supabase.rpc("create_sale_tx", {
+          p_business_id: businessId,
+          p_sale_date: today,
+          p_sale_type: "retail",
+          p_customer_id: activeSale.customer_id,
+          p_customer_name: activeSale.customer_name || "Walk-in Customer",
+          p_customer_mobile: null,
+          p_discount_amount: 0,
+          p_paid_amount: newPrice,
+          p_payment_method: refundMethod,
+          p_due_date: null,
+          p_remarks: `Exchange against ${activeSale.invoice_number}`,
+          p_items: [
+            {
+              variant_id: exVariant.id,
+              product_name: exVariant.products?.name ?? "Garment",
+              article_number: exVariant.products?.article_number ?? null,
+              category_name: exVariant.products?.categories?.name ?? null,
+              size: exVariant.size,
+              colour: exVariant.colour,
+              hsn_code: null,
+              quantity: 1,
+              unit_price: Number(exVariant.selling_price),
+              discount_amount: Math.max(0, Number(exVariant.selling_price) - newPrice),
+              gst_rate: 0,
+              gst_amount: 0,
+              line_total: newPrice,
+            },
+          ],
+        });
+        if (saleErr) throw saleErr;
+      }
+
+      toast(mode === "exchange" ? "Exchange completed & stock updated!" : "Return processed & stock restored!");
       setActiveSale(null);
       router.refresh();
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to process return", "error");
+      toast(err instanceof Error ? err.message : "Failed to process", "error");
     } finally {
       setSaving(false);
     }
@@ -141,29 +222,29 @@ export function ReturnsClient({
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Returns &amp; Exchanges</h1>
           <p className="text-sm text-slate-500">
-            Select a bill by date to refund at actual selling price and restore stock automatically.
+            Select a date range, pick a bill, and process a refund or garment exchange.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <form onSubmit={applyRange} className="flex flex-wrap items-center gap-2">
           <Calendar className="h-4 w-4 text-slate-500" />
-          <Input
-            type="date"
-            value={date}
-            onChange={(e) => changeDate(e.target.value)}
-            className="w-44"
-          />
-        </div>
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-36" />
+          <span className="text-xs text-slate-500">to</span>
+          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-36" />
+          <Button type="submit" size="sm" variant="outline">Show</Button>
+        </form>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Bills on {formatDateIN(date)}</CardTitle>
+            <CardTitle>
+              Sales ({formatDateIN(fromDate)} – {formatDateIN(toDate)})
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {sales.length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-500">
-                No active sales bills found for {formatDateIN(date)}.
+                No active sales bills found in this date range.
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -173,15 +254,17 @@ export function ReturnsClient({
                     className="flex items-center justify-between rounded-xl border border-slate-200 p-3"
                   >
                     <div>
-                      <p className="font-semibold">{s.customer_name}</p>
+                      <p className="font-semibold">
+                        {s.invoice_number} · {formatDateIN(s.sale_date)}
+                      </p>
                       <p className="text-xs text-slate-500">
-                        {s.invoice_number} · {s.sale_items.length} item(s) · {s.payment_method.toUpperCase()}
+                        {s.sale_items.map((i) => `${i.product_name} ×${i.quantity}`).join(", ")} · {s.payment_method.toUpperCase()}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="font-bold">{formatINR(s.total_amount, false)}</span>
                       <Button size="sm" variant="outline" onClick={() => openBillForReturn(s)}>
-                        <RotateCcw className="h-3.5 w-3.5" /> Return
+                        <RotateCcw className="h-3.5 w-3.5" /> Return / Exchange
                       </Button>
                     </div>
                   </div>
@@ -226,11 +309,31 @@ export function ReturnsClient({
       <Dialog
         open={!!activeSale}
         onClose={() => setActiveSale(null)}
-        title={`Return Items — ${activeSale?.invoice_number ?? ""}`}
-        description="Refund is calculated using the actual net selling price after any discount."
+        title={`Return / Exchange — ${activeSale?.invoice_number ?? ""}`}
         maxWidth="max-w-xl"
       >
-        <form onSubmit={submitReturn} className="space-y-4">
+        <form onSubmit={submitReturnOrExchange} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setMode("refund")}
+              className={`rounded-md py-2 text-xs font-semibold cursor-pointer ${
+                mode === "refund" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+              }`}
+            >
+              <RotateCcw className="inline h-3.5 w-3.5 mr-1" /> Return / Refund
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("exchange")}
+              className={`rounded-md py-2 text-xs font-semibold cursor-pointer ${
+                mode === "exchange" ? "bg-white text-blue-700 shadow-2xs" : "text-slate-600"
+              }`}
+            >
+              <ArrowLeftRight className="inline h-3.5 w-3.5 mr-1" /> Exchange Product
+            </button>
+          </div>
+
           <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
             {activeSale?.sale_items.map((item) => {
               const actualUnit =
@@ -240,11 +343,11 @@ export function ReturnsClient({
                   <div>
                     <p className="font-medium">{item.product_name}</p>
                     <p className="text-xs text-slate-500">
-                      {[item.size, item.colour].filter(Boolean).join(" / ")} · Bought: {item.quantity} · Actual Price: {formatINR(actualUnit, false)}
+                      {[item.size, item.colour].filter(Boolean).join(" / ")} · Bought: {item.quantity} · Paid: {formatINR(actualUnit, false)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500">Return Qty:</span>
+                    <span className="text-xs text-slate-500">Qty:</span>
                     <Input
                       type="number"
                       min={0}
@@ -256,7 +359,7 @@ export function ReturnsClient({
                           [item.id]: Math.max(0, Math.min(item.quantity, Number(e.target.value) || 0)),
                         }))
                       }
-                      className="h-8 w-20 text-center"
+                      className="h-8 w-16 text-center"
                     />
                   </div>
                 </div>
@@ -264,19 +367,80 @@ export function ReturnsClient({
             })}
           </div>
 
+          {mode === "exchange" && (
+            <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3">
+              <Label>Scan New Exchange Product Barcode</Label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <ScanBarcode className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600" />
+                  <Input
+                    data-barcode-input="true"
+                    placeholder="Scan new product barcode..."
+                    value={exScan}
+                    onChange={(e) => setExScan(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleExchangeScan(exScan);
+                      }
+                    }}
+                    className="pl-8 bg-white"
+                  />
+                </div>
+                <Select
+                  value={exVariant?.id ?? ""}
+                  onChange={(e) => {
+                    const v = variants.find((x) => x.id === e.target.value) ?? null;
+                    setExVariant(v);
+                    if (v) setExFinalPrice(String(Number(v.selling_price)));
+                  }}
+                  className="w-52 bg-white"
+                >
+                  <option value="">Or pick garment...</option>
+                  {variants.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.products?.name} ({v.size}/{v.colour})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {exVariant && (
+                <div className="grid gap-3 sm:grid-cols-2 items-center">
+                  <div className="text-xs">
+                    <p className="font-semibold text-slate-900">{exVariant.products?.name}</p>
+                    <p className="text-slate-600">
+                      {exVariant.size}/{exVariant.colour} · Label: {formatINR(exVariant.selling_price, false)}
+                    </p>
+                  </div>
+                  <div>
+                    <Label>New Product Final Price (₹)</Label>
+                    <Input
+                      type="number"
+                      value={exFinalPrice}
+                      onChange={(e) => setExFinalPrice(e.target.value)}
+                      className="bg-white font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <Label>Refund Method</Label>
-              <Select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}>
-                <option value="cash">Cash Refund</option>
-                <option value="upi">UPI Refund</option>
-                <option value="credit_note">Exchange / Credit Note</option>
+              <Label>Settled By</Label>
+              <Select
+                value={refundMethod}
+                onChange={(e) => setRefundMethod(e.target.value as "cash" | "upi")}
+              >
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
               </Select>
             </div>
             <div>
-              <Label>Reason</Label>
+              <Label>Reason (Optional)</Label>
               <Input
-                placeholder="e.g., Size exchange, Defect"
+                placeholder="e.g., Size issue"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
@@ -284,8 +448,25 @@ export function ReturnsClient({
           </div>
 
           <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3 font-semibold">
-            <span>Total Refund / Credit Value</span>
-            <span className="text-lg text-red-600">{formatINR(totalRefund, false)}</span>
+            {mode === "refund" ? (
+              <>
+                <span>Refund Amount</span>
+                <span className="text-lg text-red-600">{formatINR(totalReturnValue, false)}</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {exchangeDiff > 0
+                    ? "Customer Pays Difference"
+                    : exchangeDiff < 0
+                    ? "Refund Difference to Customer"
+                    : "Even Exchange (₹0)"}
+                </span>
+                <span className={`text-lg ${exchangeDiff >= 0 ? "text-emerald-600" : "text-red-600"}`}>
+                  {formatINR(Math.abs(exchangeDiff), false)}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex justify-end gap-2">
@@ -293,7 +474,7 @@ export function ReturnsClient({
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving ? "Processing..." : "Process Return & Restore Stock"}
+              {saving ? "Processing..." : mode === "exchange" ? "Complete Exchange" : "Confirm Return"}
             </Button>
           </div>
         </form>

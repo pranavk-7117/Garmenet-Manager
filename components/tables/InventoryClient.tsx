@@ -141,6 +141,24 @@ export function InventoryClient({
   const [adjustQty, setAdjustQty] = React.useState("0");
   const [adjustReason, setAdjustReason] = React.useState("");
 
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [photoModalOpen, setPhotoModalOpen] = React.useState(false);
+  const [photoPreview, setPhotoPreview] = React.useState<string | null>(null);
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  function printSelectedLabels() {
+    if (selectedIds.length === 0) {
+      router.push("/inventory/labels");
+      return;
+    }
+    router.push(`/inventory/labels?ids=${encodeURIComponent(selectedIds.join(","))}`);
+  }
+
   // Movement history drawer
   const [historyVariant, setHistoryVariant] = React.useState<ProductVariant | null>(null);
   const [movements, setMovements] = React.useState<
@@ -443,11 +461,15 @@ export function InventoryClient({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/inventory/labels">
-            <Button variant="outline">
-              <Tag className="h-4 w-4" /> Print Labels (TSC TE244)
-            </Button>
-          </Link>
+          <Button variant="outline" onClick={printSelectedLabels}>
+            <Tag className="h-4 w-4" />
+            {selectedIds.length > 0
+              ? `Print Selected (${selectedIds.length})`
+              : "Print Labels (TSC TE244)"}
+          </Button>
+          <Button variant="outline" onClick={() => setPhotoModalOpen(true)}>
+            Photo / Bill Entry
+          </Button>
           <Button variant="outline" onClick={repeatLastProduct}>
             Repeat Last Product
           </Button>
@@ -530,6 +552,17 @@ export function InventoryClient({
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
               <tr>
+                <th className="px-3 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    checked={filtered.length > 0 && selectedIds.length === filtered.length}
+                    onChange={(e) =>
+                      setSelectedIds(e.target.checked ? filtered.map((v) => v.id) : [])
+                    }
+                    className="h-4 w-4"
+                    aria-label="Select all"
+                  />
+                </th>
                 <th className="px-4 py-3">Product</th>
                 <th className="px-4 py-3">SKU / Article</th>
                 <th className="px-4 py-3">Size / Colour</th>
@@ -552,6 +585,14 @@ export function InventoryClient({
                   const isLow = v.available_qty <= v.min_stock_level;
                   return (
                     <tr key={v.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(v.id)}
+                          onChange={() => toggleSelect(v.id)}
+                          className="h-4 w-4"
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <p className="font-medium text-slate-900 dark:text-slate-100">
                           {v.products?.name}
@@ -841,7 +882,7 @@ export function InventoryClient({
               <div>
                 <Label required>Colour</Label>
                 <div className="flex flex-wrap gap-1 mb-1.5">
-                  {["NA", "Black", "White", "Navy", "Blue", "Grey"].map((c) => (
+                  {PRESET_COLOURS.map((c) => (
                     <button
                       key={c}
                       type="button"
@@ -992,6 +1033,45 @@ export function InventoryClient({
             ))}
           </div>
         )}
+      </Dialog>
+      {/* Photo / Supplier Invoice Assisted Entry */}
+      <Dialog
+        open={photoModalOpen}
+        onClose={() => setPhotoModalOpen(false)}
+        title="Photo / Supplier Invoice Entry"
+        description="Snap or upload a garment photo or supplier bill to review while adding stock."
+      >
+        <div className="space-y-4">
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const url = URL.createObjectURL(file);
+              setPhotoPreview(url);
+            }}
+            className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-blue-700"
+          />
+          {photoPreview && (
+            <div className="rounded-lg border border-slate-200 p-2 bg-slate-50">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photoPreview} alt="Garment or invoice preview" className="max-h-56 mx-auto rounded" />
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setPhotoModalOpen(false)}>Close</Button>
+            <Button
+              onClick={() => {
+                setPhotoModalOpen(false);
+                openNewForm();
+              }}
+            >
+              Continue to Stock Form
+            </Button>
+          </div>
+        </div>
       </Dialog>
     </div>
   );

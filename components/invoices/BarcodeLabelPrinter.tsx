@@ -39,17 +39,27 @@ function Code128Svg({ value }: { value: string }) {
 export function BarcodeLabelPrinter({
   shopName,
   variants,
+  preselectedIds = [],
 }: {
   shopName: string;
   variants: ProductVariant[];
+  preselectedIds?: string[];
 }) {
   const [presetId, setPresetId] = React.useState<LabelPresetId>("36x25_2up");
   const [search, setSearch] = React.useState("");
   const [copiesMap, setCopiesMap] = React.useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
-    variants.slice(0, 2).forEach((v) => {
-      initial[v.id] = 2;
-    });
+    if (preselectedIds.length > 0) {
+      variants.forEach((v) => {
+        if (preselectedIds.includes(v.id)) {
+          initial[v.id] = Math.max(1, v.available_qty);
+        }
+      });
+    } else {
+      variants.slice(0, 2).forEach((v) => {
+        initial[v.id] = Math.max(1, Math.min(2, v.available_qty || 1));
+      });
+    }
     return initial;
   });
 
