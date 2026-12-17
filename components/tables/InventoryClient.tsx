@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import {
@@ -40,8 +39,15 @@ interface InventoryClientProps {
   initialAction?: string;
 }
 
-const PRESET_SIZES = ["NA", "S", "M", "L", "XL", "XXL", "28", "30", "32", "34", "36", "38", "40"];
-const PRESET_COLOURS = ["NA", "Black", "White", "Navy", "Blue", "Grey", "Beige", "Brown", "Red", "Green"];
+const SIZE_BRACKETS = [
+  { id: "pants", label: "Pants (28–38)", sizes: ["28", "30", "32", "34", "36", "38"] },
+  { id: "tops", label: "T-Shirts / Shirts (XS–3XL)", sizes: ["XS", "S", "M", "L", "XL", "2XL", "3XL"] },
+  { id: "innerwear", label: "Underwear (80–110)", sizes: ["80", "85", "90", "95", "100", "105", "110"] },
+  { id: "free", label: "Free Size", sizes: ["Free Size"] },
+  { id: "na", label: "NA", sizes: ["NA"] },
+] as const;
+
+const PRESET_COLOURS = ["Black", "Blue", "Grey", "Khaki", "White", "Navy", "Beige", "Brown", "Red", "Green", "NA"];
 
 export function InventoryClient({
   businessId,
@@ -81,12 +87,31 @@ export function InventoryClient({
   const [mrp, setMrp] = React.useState("0");
   const [availableQty, setAvailableQty] = React.useState("1");
   const [minStockLevel, setMinStockLevel] = React.useState("5");
+  const [description, setDescription] = React.useState("");
 
-  // Multi-size x Multi-colour Matrix for fast stock entry
-  const [matrixMode, setMatrixMode] = React.useState(false);
-  const [selectedSizes, setSelectedSizes] = React.useState<string[]>(["M"]);
-  const [selectedColours, setSelectedColours] = React.useState<string[]>(["Black"]);
+  // Simplified Add Stock: Size Bracket + Colour-by-Colour Size Boxes
+  const [sizeBracketId, setSizeBracketId] = React.useState<string>("pants");
+  const [addedColours, setAddedColours] = React.useState<string[]>(["Black"]);
+  const [customColourInput, setCustomColourInput] = React.useState("");
   const [matrixQty, setMatrixQty] = React.useState<Record<string, number>>({});
+
+  const activeBracketSizes = React.useMemo(
+    () => SIZE_BRACKETS.find((b) => b.id === sizeBracketId)?.sizes ?? ["NA"],
+    [sizeBracketId]
+  );
+
+  function addColourRow(col: string) {
+    const clean = col.trim();
+    if (!clean) return;
+    if (!addedColours.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      setAddedColours((prev) => [...prev, clean]);
+    }
+  }
+
+  function removeColourRow(col: string) {
+    if (addedColours.length <= 1) return;
+    setAddedColours((prev) => prev.filter((c) => c !== col));
+  }
 
   // Smart product suggestions from existing inventory
   const uniquePreviousProducts = React.useMemo(() => {
@@ -110,10 +135,14 @@ export function InventoryClient({
     setName(v.products?.name ?? "");
     setArticleNumber(v.products?.article_number ?? "");
     setHsnCode(v.products?.hsn_code ?? "");
-    setGstRate(String(v.products?.gst_rate ?? 5));
+    setGstRate(String(v.products?.gst_rate ?? 0));
     setPurchasePrice(String(v.purchase_price));
     setSellingPrice(String(v.selling_price));
-    setMrp(String(v.mrp));
+    setMrp(String(v.mrp || v.selling_price));
+    const matchedBracket = SIZE_BRACKETS.find((b) =>
+      (b.sizes as readonly string[]).includes(v.size)
+    );
+    if (matchedBracket) setSizeBracketId(matchedBracket.id);
   }
 
   function repeatLastProduct() {
@@ -124,16 +153,9 @@ export function InventoryClient({
     }
     openNewForm();
     applySuggestion(latest);
+    setAddedColours([latest.colour || "Black"]);
     setSize(latest.size);
     setColour(latest.colour);
-  }
-
-  function toggleMatrixItem(list: string[], setList: (v: string[]) => void, val: string) {
-    if (list.includes(val)) {
-      if (list.length > 1) setList(list.filter((x) => x !== val));
-    } else {
-      setList([...list, val]);
-    }
   }
 
   // Stock adjustment modal
@@ -184,18 +206,22 @@ export function InventoryClient({
     setEditingVariant(null);
     setName("");
     setArticleNumber("");
+    setDescription("");
     setCategoryId(categories[0]?.id ?? "");
     setSupplierId("");
-    setHsnCode(categories[0]?.hsn_code ?? "6205");
-    setGstRate(String(categories[0]?.default_gst_rate ?? 5));
+    setHsnCode("");
+    setGstRate("0");
     setSku(`GM-${Date.now().toString().slice(-6)}`);
     setBarcode("");
     setSize("M");
     setColour("Black");
-    setPurchasePrice("0");
-    setSellingPrice("0");
-    setMrp("0");
-    setAvailableQty("0");
+    setSizeBracketId("pants");
+    setAddedColours(["Black"]);
+    setMatrixQty({});
+    setPurchasePrice("");
+    setSellingPrice("");
+    setMrp("");
+    setAvailableQty("1");
     setMinStockLevel("5");
     setFormOpen(true);
   }
@@ -266,6 +292,7 @@ export function InventoryClient({
             supplier_id: supplierId || null,
             hsn_code: hsnCode.trim() || null,
             gst_rate: Number(gstRate) || 0,
+            description: description.trim() || null,
           })
           .select("id")
           .single();
@@ -273,27 +300,32 @@ export function InventoryClient({
         if (pErr) throw pErr;
 
         const pPrice = Number(purchasePrice) || 0;
-        const combos = matrixMode
-          ? selectedSizes.flatMap((s) =>
-              selectedColours.map((c) => ({
-                size: s,
-                colour: c,
-                qty: matrixQty[`${s}__${c}`] ?? 1,
-              }))
-            )
-          : [{ size: size.trim() || "NA", colour: colour.trim() || "NA", qty: Number(availableQty) || 0 }];
+        const sPrice = Number(sellingPrice) || 0;
+        const combos = addedColours.flatMap((c) =>
+          activeBracketSizes.map((s) => ({
+            size: s,
+            colour: c,
+            qty: matrixQty[`${c}__${s}`] ?? 0,
+          }))
+        );
+
+        const nonZeroCombos = combos.filter((c) => c.qty > 0);
+        if (nonZeroCombos.length === 0) {
+          toast("Enter quantity (at least 1) in one of the size boxes", "error");
+          setSaving(false);
+          return;
+        }
 
         let createdCount = 0;
-        for (let i = 0; i < combos.length; i++) {
-          const combo = combos[i];
-          if (matrixMode && combo.qty <= 0) continue;
+        for (let i = 0; i < nonZeroCombos.length; i++) {
+          const combo = nonZeroCombos[i];
           const uniqueSuffix = `${Date.now().toString().slice(-5)}${i}`;
           const variantSku =
-            combos.length === 1
+            nonZeroCombos.length === 1
               ? sku.trim()
               : `${sku.trim()}-${combo.size}-${combo.colour.slice(0, 3).toUpperCase()}-${i + 1}`;
           const variantBarcode =
-            combos.length === 1 && barcode.trim()
+            nonZeroCombos.length === 1 && barcode.trim()
               ? barcode.trim()
               : `GM${uniqueSuffix}`;
 
@@ -308,8 +340,8 @@ export function InventoryClient({
               colour: combo.colour,
               purchase_price: pPrice,
               avg_cost_price: pPrice,
-              selling_price: Number(sellingPrice) || 0,
-              mrp: Number(mrp) || 0,
+              selling_price: sPrice,
+              mrp: Number(mrp) || sPrice,
               available_qty: combo.qty,
               min_stock_level: Number(minStockLevel) || 5,
             })
@@ -339,7 +371,7 @@ export function InventoryClient({
       if (addAnother && !editingVariant) {
         setSku(`GM-${Date.now().toString().slice(-6)}`);
         setBarcode("");
-        setAvailableQty("0");
+        setMatrixQty({});
       } else {
         setFormOpen(false);
       }
@@ -477,7 +509,7 @@ export function InventoryClient({
             <Download className="h-4 w-4" /> Export Excel
           </Button>
           <Button onClick={openNewForm}>
-            <Plus className="h-4 w-4" /> Add Product
+            <Plus className="h-4 w-4" /> Add Stock
           </Button>
         </div>
       </div>
@@ -700,19 +732,19 @@ export function InventoryClient({
         ))}
       </div>
 
-      {/* Add / Edit Product Modal */}
+      {/* Add / Edit Stock Modal */}
       <Dialog
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editingVariant ? "Edit Product Variant" : "Add New Garment Product"}
-        maxWidth="max-w-2xl"
+        title={editingVariant ? "Edit Product Variant" : "Add Stock"}
+        maxWidth="max-w-3xl"
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <Label required>Product Name</Label>
+            <Label required>Item Name</Label>
             <Input
               autoFocus
-              placeholder="e.g., Formal Pant - Cotton"
+              placeholder="e.g., Formal Pant - Armani"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -725,36 +757,13 @@ export function InventoryClient({
                     onClick={() => applySuggestion(s)}
                     className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 cursor-pointer"
                   >
-                    Use: {s.products?.name} ({formatINR(s.selling_price, false)})
+                    {s.products?.name} (CP: {formatINR(s.purchase_price, false)}, SP: {formatINR(s.selling_price, false)})
                   </button>
                 ))}
               </div>
             )}
           </div>
-          {!editingVariant && (
-            <div className="sm:col-span-2 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-              <span className="font-medium text-slate-700">
-                Multi-Size × Multi-Colour Matrix Entry
-              </span>
-              <button
-                type="button"
-                onClick={() => setMatrixMode((m) => !m)}
-                className={`rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
-                  matrixMode ? "bg-blue-600 text-white" : "bg-white border border-slate-300 text-slate-700"
-                }`}
-              >
-                {matrixMode ? "Matrix ON" : "Enable Matrix"}
-              </button>
-            </div>
-          )}
-          <div>
-            <Label>Article / Design Number</Label>
-            <Input
-              placeholder="e.g., ART-104"
-              value={articleNumber}
-              onChange={(e) => setArticleNumber(e.target.value)}
-            />
-          </div>
+
           <div>
             <Label>Category</Label>
             <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
@@ -764,15 +773,42 @@ export function InventoryClient({
               ))}
             </Select>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label required>Cost Price (₹)</Label>
+              <Input
+                type="number"
+                step="1"
+                placeholder="e.g., 300"
+                value={purchasePrice}
+                onChange={(e) => setPurchasePrice(e.target.value)}
+              />
+            </div>
+            <div>
+              <Label required>Selling Price (₹)</Label>
+              <Input
+                type="number"
+                step="1"
+                placeholder="e.g., 500"
+                value={sellingPrice}
+                onChange={(e) => setSellingPrice(e.target.value)}
+              />
+            </div>
+          </div>
+
           <div>
-            <Label required>SKU</Label>
-            <Input value={sku} onChange={(e) => setSku(e.target.value)} />
+            <Label>Description (Optional)</Label>
+            <Input
+              placeholder="Fabric, fit, brand notes..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </div>
           <div>
-            <Label>Barcode (Scan with iBall WBS-650MV)</Label>
+            <Label>Barcode (Optional — leave blank to auto-generate)</Label>
             <Input
               data-barcode-input="true"
-              placeholder="Scan or type barcode"
+              placeholder="Scan existing barcode or leave blank"
               value={barcode}
               onChange={(e) => setBarcode(e.target.value)}
               onKeyDown={(e) => {
@@ -780,164 +816,141 @@ export function InventoryClient({
               }}
             />
           </div>
-          {!editingVariant && matrixMode ? (
-            <div className="sm:col-span-2 space-y-3 rounded-lg border border-slate-200 p-3">
+
+          {!editingVariant ? (
+            <div className="sm:col-span-2 space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+              {/* Step 1: Size Bracket */}
               <div>
-                <Label>Select Sizes</Label>
+                <Label>1. Select Size Bracket</Label>
                 <div className="flex flex-wrap gap-1.5">
-                  {PRESET_SIZES.map((s) => (
+                  {SIZE_BRACKETS.map((b) => (
                     <button
-                      key={s}
+                      key={b.id}
                       type="button"
-                      onClick={() => toggleMatrixItem(selectedSizes, setSelectedSizes, s)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                        selectedSizes.includes(s)
+                      onClick={() => setSizeBracketId(b.id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        sizeBracketId === b.id
                           ? "bg-blue-600 text-white"
-                          : "border border-slate-200 bg-white text-slate-700"
+                          : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      {s}
+                      {b.label}
                     </button>
                   ))}
                 </div>
               </div>
+
+              {/* Step 2: Add Colours */}
               <div>
-                <Label>Select Colours</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {PRESET_COLOURS.map((c) => (
-                    <button
-                      key={c}
+                <Label>2. Select Colour(s) &amp; Enter Quantities</Label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {PRESET_COLOURS.map((c) => {
+                    const active = addedColours.includes(c);
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => addColourRow(c)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                          active
+                            ? "bg-slate-900 text-white"
+                            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        + {c}
+                      </button>
+                    );
+                  })}
+                  <div className="flex items-center gap-1">
+                    <Input
+                      placeholder="Other colour..."
+                      value={customColourInput}
+                      onChange={(e) => setCustomColourInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addColourRow(customColourInput);
+                          setCustomColourInput("");
+                        }
+                      }}
+                      className="h-7 w-28 text-xs bg-white"
+                    />
+                    <Button
                       type="button"
-                      onClick={() => toggleMatrixItem(selectedColours, setSelectedColours, c)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                        selectedColours.includes(c)
-                          ? "bg-blue-600 text-white"
-                          : "border border-slate-200 bg-white text-slate-700"
-                      }`}
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs"
+                      onClick={() => {
+                        addColourRow(customColourInput);
+                        setCustomColourInput("");
+                      }}
                     >
-                      {c}
-                    </button>
-                  ))}
+                      Add
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border border-slate-200">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="p-1.5 text-left">Size \ Colour</th>
-                      {selectedColours.map((c) => (
-                        <th key={c} className="p-1.5 text-center">{c}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedSizes.map((s) => (
-                      <tr key={s} className="border-t border-slate-200">
-                        <td className="p-1.5 font-semibold">{s}</td>
-                        {selectedColours.map((c) => {
-                          const key = `${s}__${c}`;
+
+                {/* Colour rows with size quantity boxes */}
+                <div className="space-y-2.5">
+                  {addedColours.map((col) => (
+                    <div
+                      key={col}
+                      className="rounded-lg border border-slate-200 bg-white p-3"
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-bold uppercase text-slate-800">{col}</span>
+                        {addedColours.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeColourRow(col)}
+                            className="text-xs text-red-600 hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {activeBracketSizes.map((sz) => {
+                          const key = `${col}__${sz}`;
                           return (
-                            <td key={c} className="p-1">
+                            <div key={sz} className="flex flex-col items-center">
+                              <span className="text-[11px] font-semibold text-slate-600 mb-0.5">
+                                {sz}
+                              </span>
                               <Input
                                 type="number"
                                 min={0}
-                                value={matrixQty[key] ?? 1}
+                                placeholder="0"
+                                value={matrixQty[key] || ""}
                                 onChange={(e) =>
                                   setMatrixQty((p) => ({
                                     ...p,
                                     [key]: Math.max(0, Number(e.target.value) || 0),
                                   }))
                                 }
-                                className="h-7 w-16 mx-auto text-center"
+                                className="h-9 w-16 text-center font-semibold"
                               />
-                            </td>
+                            </div>
                           );
                         })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           ) : (
             <>
               <div>
                 <Label required>Size</Label>
-                <div className="flex flex-wrap gap-1 mb-1.5">
-                  {["NA", "S", "M", "L", "XL", "32", "34", "36"].map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setSize(s)}
-                      className={`rounded px-2 py-0.5 text-xs cursor-pointer ${
-                        size === s ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700"
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-                <Input placeholder="S, M, L, XL, 32" value={size} onChange={(e) => setSize(e.target.value)} />
+                <Input value={size} onChange={(e) => setSize(e.target.value)} />
               </div>
               <div>
                 <Label required>Colour</Label>
-                <div className="flex flex-wrap gap-1 mb-1.5">
-                  {PRESET_COLOURS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setColour(c)}
-                      className={`rounded px-2 py-0.5 text-xs cursor-pointer ${
-                        colour === c ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-                <Input placeholder="White, Navy, Black" value={colour} onChange={(e) => setColour(e.target.value)} />
+                <Input value={colour} onChange={(e) => setColour(e.target.value)} />
               </div>
             </>
           )}
-          <div>
-            <Label>Purchase Price (₹)</Label>
-            <Input type="number" step="0.01" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} />
-          </div>
-          <div>
-            <Label required>Selling Price (₹)</Label>
-            <Input type="number" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} />
-          </div>
-          <div>
-            <Label>MRP (₹)</Label>
-            <Input type="number" step="0.01" value={mrp} onChange={(e) => setMrp(e.target.value)} />
-          </div>
-          <div>
-            <Label>GST Rate (%)</Label>
-            <Input type="number" step="0.01" value={gstRate} onChange={(e) => setGstRate(e.target.value)} />
-          </div>
-          {!editingVariant && (
-            <div>
-              <Label>Opening Stock Qty</Label>
-              <Input type="number" value={availableQty} onChange={(e) => setAvailableQty(e.target.value)} />
-            </div>
-          )}
-          <div>
-            <Label>Low Stock Alert Level</Label>
-            <Input type="number" value={minStockLevel} onChange={(e) => setMinStockLevel(e.target.value)} />
-          </div>
-          <div>
-            <Label>HSN Code</Label>
-            <Input value={hsnCode} onChange={(e) => setHsnCode(e.target.value)} />
-          </div>
-          <div>
-            <Label>Default Supplier</Label>
-            <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              <option value="">None</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </Select>
-          </div>
         </div>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={() => setFormOpen(false)}>
@@ -949,7 +962,7 @@ export function InventoryClient({
             </Button>
           )}
           <Button disabled={saving} onClick={() => handleSaveProduct(false)}>
-            {saving ? "Saving..." : "Save Product"}
+            {saving ? "Saving..." : "Save Stock"}
           </Button>
         </div>
       </Dialog>
