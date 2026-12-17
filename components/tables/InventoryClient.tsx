@@ -244,6 +244,71 @@ export function InventoryClient({
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [photoModalOpen, setPhotoModalOpen] = React.useState(false);
   const [photoPreview, setPhotoPreview] = React.useState<string | null>(null);
+  const [billRows, setBillRows] = React.useState<
+    Array<{ name: string; qty: number; cost: number; sell: number }>
+  >([{ name: "", qty: 1, cost: 0, sell: 0 }]);
+
+  async function saveBillItems() {
+    const valid = billRows.filter((r) => r.name.trim() && r.qty > 0);
+    if (valid.length === 0) {
+      toast("Enter at least one item from the bill", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const supabase = createClient();
+      let count = 0;
+      for (let i = 0; i < valid.length; i++) {
+        const r = valid[i];
+        const { data: prod, error: pErr } = await supabase
+          .from("products")
+          .insert({ business_id: businessId, name: r.name.trim(), gst_rate: 0 })
+          .select("id")
+          .single();
+        if (pErr) throw pErr;
+
+        const code = `GM${Date.now().toString().slice(-5)}${i}`;
+        const { data: variant, error: vErr } = await supabase
+          .from("product_variants")
+          .insert({
+            business_id: businessId,
+            product_id: prod.id,
+            sku: code,
+            barcode: code,
+            size: "NA",
+            colour: "NA",
+            purchase_price: r.cost,
+            avg_cost_price: r.cost,
+            selling_price: r.sell || r.cost,
+            mrp: r.sell || r.cost,
+            available_qty: r.qty,
+          })
+          .select("id")
+          .single();
+        if (vErr) throw vErr;
+
+        await supabase.from("stock_movements").insert({
+          business_id: businessId,
+          variant_id: variant.id,
+          movement_type: "opening",
+          quantity_change: r.qty,
+          balance_after: r.qty,
+          unit_cost: r.cost,
+          reference_type: "bill_entry",
+          reason: "Supplier bill quick entry",
+        });
+        count++;
+      }
+      toast(`Added ${count} item(s) from supplier bill!`);
+      setPhotoModalOpen(false);
+      setBillRows([{ name: "", qty: 1, cost: 0, sell: 0 }]);
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to save bill items", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function toggleSelect(id: string) {
     setSelectedIds((prev) =>
@@ -1204,38 +1269,146 @@ export function InventoryClient({
       <Dialog
         open={photoModalOpen}
         onClose={() => setPhotoModalOpen(false)}
-        title="Photo / Supplier Invoice Entry"
-        description="Snap or upload a garment photo or supplier bill to review while adding stock."
+        title="Photo / Supplier Bill Entry"
+        description="Upload or snap a supplier bill on the left and enter all items on the right."
+        variant="fullscreen"
       >
-        <div className="space-y-4">
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              const url = URL.createObjectURL(file);
-              setPhotoPreview(url);
-            }}
-            className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-blue-700"
-          />
-          {photoPreview && (
-            <div className="rounded-lg border border-slate-200 p-2 bg-slate-50">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photoPreview} alt="Garment or invoice preview" className="max-h-56 mx-auto rounded" />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setPhotoPreview(URL.createObjectURL(file));
+                }}
+                className="block text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-blue-700"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setBillRows([
+                    { name: "1.4 Print D/B", qty: 5, cost: 315, sell: 450 },
+                    { name: "350 Printed Polar", qty: 10, cost: 150, sell: 250 },
+                    { name: "4X6 Chatai", qty: 4, cost: 80, sell: 130 },
+                  ])
+                }
+              >
+                Load Sample Bill (GTL)
+              </Button>
             </div>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPhotoModalOpen(false)}>Close</Button>
-            <Button
-              onClick={() => {
-                setPhotoModalOpen(false);
-                openNewForm();
-              }}
-            >
-              Continue to Stock Form
-            </Button>
+            {photoPreview ? (
+              <div className="rounded-xl border border-slate-200 p-2 bg-slate-50">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photoPreview} alt="Supplier bill preview" className="max-h-[65vh] mx-auto rounded" />
+              </div>
+            ) : (
+              <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-sm text-slate-500">
+                Upload a supplier bill photo to view it side-by-side here
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label className="mb-0">Bill Items</Label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setBillRows((p) => [...p, { name: "", qty: 1, cost: 0, sell: 0 }])
+                }
+              >
+                <Plus className="h-4 w-4" /> Add Row
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {billRows.map((row, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-12 gap-2 items-end rounded-lg border border-slate-200 p-2.5"
+                >
+                  <div className="col-span-5">
+                    <Label className="text-xs">Item Name</Label>
+                    <Input
+                      placeholder="e.g., Uno Golden D/B"
+                      value={row.name}
+                      onChange={(e) =>
+                        setBillRows((p) =>
+                          p.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x))
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <Label className="text-xs">Qty</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={row.qty}
+                      onChange={(e) =>
+                        setBillRows((p) =>
+                          p.map((x, i) =>
+                            i === idx ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) } : x
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <Label className="text-xs">Cost ₹</Label>
+                    <Input
+                      type="number"
+                      value={row.cost}
+                      onChange={(e) =>
+                        setBillRows((p) =>
+                          p.map((x, i) => (i === idx ? { ...x, cost: Number(e.target.value) || 0 } : x))
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <Label className="text-xs">Sell ₹</Label>
+                    <Input
+                      type="number"
+                      value={row.sell}
+                      onChange={(e) =>
+                        setBillRows((p) =>
+                          p.map((x, i) => (i === idx ? { ...x, sell: Number(e.target.value) || 0 } : x))
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="col-span-1">
+                    {billRows.length > 1 && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="text-red-600"
+                        onClick={() => setBillRows((p) => p.filter((_, i) => i !== idx))}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-3">
+              <Button variant="outline" onClick={() => setPhotoModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button disabled={saving} onClick={saveBillItems}>
+                {saving ? "Saving..." : "Save All Bill Items to Stock"}
+              </Button>
+            </div>
           </div>
         </div>
       </Dialog>

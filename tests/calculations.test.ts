@@ -17,6 +17,7 @@ import {
   generateTspl2UpCommands,
   encodeCostPrice,
   shortenLabelName,
+  shortenShopName,
 } from "../lib/utilities/barcode";
 
 describe("Invoice & GST Calculations (Paise-safe)", () => {
@@ -186,6 +187,10 @@ describe("Barcode & TSC TE244 2-UP Label Generation", () => {
     const short = shortenLabelName("T SHIRT COLLAR COTTON HALF PRINT");
     expect(short).toBe("TSHIRT COL CTN HF");
     expect(short.length).toBeLessThanOrEqual(17);
+  });
+
+  it("shortens Sanjay Department Store to SANJAY DS", () => {
+    expect(shortenShopName("Sanjay Department Store")).toBe("SANJAY DS");
   });
 
   it("distributes negotiated final amount proportionally across items", () => {

@@ -17,6 +17,7 @@ import {
   getCode128Bars,
   encodeCostPrice,
   shortenLabelName,
+  shortenShopName,
 } from "@/lib/utilities/barcode";
 import { formatINR } from "@/lib/utilities/format";
 import type { ProductVariant } from "@/types/database";
@@ -51,6 +52,7 @@ export function BarcodeLabelPrinter({
   const [printingDirect, setPrintingDirect] = React.useState(false);
   const [presetId, setPresetId] = React.useState<LabelPresetId>("36x25_2up");
   const [search, setSearch] = React.useState("");
+  const [labelShopName, setLabelShopName] = React.useState(() => shortenShopName(shopName));
   const [customNames, setCustomNames] = React.useState<Record<string, string>>({});
   const [copiesMap, setCopiesMap] = React.useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
@@ -97,12 +99,12 @@ export function BarcodeLabelPrinter({
           price: Number(v.selling_price),
           mrp: Number(v.mrp),
           costPrice: Number(v.purchase_price),
-          shopName,
+          shopName: labelShopName,
         });
       }
     }
     return items;
-  }, [variants, copiesMap, customNames, shopName]);
+  }, [variants, copiesMap, customNames, labelShopName]);
 
   const rows2Up = React.useMemo(() => {
     const pairs: PrintableLabelItem[][] = [];
@@ -227,9 +229,9 @@ export function BarcodeLabelPrinter({
         <CardHeader>
           <CardTitle>Printer &amp; Label Roll Settings</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2 items-end">
+        <CardContent className="grid gap-4 sm:grid-cols-3 items-end">
           <div>
-            <Label>Label Roll Size &amp; Layout (TSC TE244 · 203 DPI · 1&quot; Core)</Label>
+            <Label>Label Roll Size &amp; Layout (TSC TE244 · 203 DPI)</Label>
             <Select
               value={presetId}
               onChange={(e) => setPresetId(e.target.value as LabelPresetId)}
@@ -238,11 +240,17 @@ export function BarcodeLabelPrinter({
               <option value="38x25_2up">{LABEL_PRESETS["38x25_2up"].name}</option>
             </Select>
           </div>
+          <div>
+            <Label>Shop Name on Label (Short)</Label>
+            <Input
+              value={labelShopName}
+              onChange={(e) => setLabelShopName(e.target.value.toUpperCase().slice(0, 18))}
+              placeholder="e.g., SANJAY DS"
+            />
+          </div>
           <div className="text-xs text-slate-600 rounded-lg bg-slate-50 p-3 border border-slate-200">
-            <strong>USB Driver Setup:</strong> In Windows Printer Preferences for <em>TSC TE244</em>,
-            set Stock width to <strong>{totalPageWidthMm} mm</strong>, height to{" "}
-            <strong>{preset.labelHeightMm} mm</strong>, and Gap to <strong>3 mm</strong>. Or
-            download the <code>.prn</code> file for direct TSPL2 printing.
+            <strong>2-UP Roll:</strong> {totalPageWidthMm} × {preset.labelHeightMm} mm (Gap 3 mm).
+            Click <strong>Print Directly to TSC TE244</strong> for instant USB printing.
           </div>
         </CardContent>
       </Card>

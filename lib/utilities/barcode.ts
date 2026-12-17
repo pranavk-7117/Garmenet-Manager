@@ -151,6 +151,21 @@ export function shortenLabelName(name: string, maxLen = 17): string {
 }
 
 /**
+ * Shortens long shop names for 36mm/38mm labels (e.g. "Sanjay Department Store" -> "SANJAY DS").
+ */
+export function shortenShopName(name: string, maxLen = 18): string {
+  let s = sanitizeTsplText(name).toUpperCase();
+  s = s
+    .replace(/\bDEPARTMENTAL\s+STORE\b/g, "DS")
+    .replace(/\bDEPARTMENT\s+STORE\b/g, "DS")
+    .replace(/\bDEPT\.?\s+STORE\b/g, "DS")
+    .replace(/\bGARMENTS?\b/g, "GRM")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s.slice(0, maxLen).trim();
+}
+
+/**
  * Generates raw TSPL2 commands for the TSC TE244 (203 DPI = 8 dots/mm)
  * printing 2-UP labels (left + right per row).
  */
@@ -177,7 +192,7 @@ export function generateTspl2UpCommands(
     pair.forEach((lbl, colIdx) => {
       const xBase = colIdx * col2OffsetDots + 14;
       const rightEdgeX = colIdx * col2OffsetDots + preset.labelWidthMm * dpm - 22;
-      const shop = sanitizeTsplText(lbl.shopName).toUpperCase().slice(0, 22);
+      const shop = shortenShopName(lbl.shopName, 18);
       const title = shortenLabelName(lbl.productName, 17);
       const sizeStr = sanitizeTsplText(lbl.size).slice(0, 6);
       const colourStr = sanitizeTsplText(lbl.colour).toUpperCase().slice(0, 14);
